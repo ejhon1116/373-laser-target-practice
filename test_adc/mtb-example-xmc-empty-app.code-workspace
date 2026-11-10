@@ -23,7 +23,12 @@
         "cortex-debug.openocdPath": "${config:modustoolbox.toolsPath}/../../ModusToolboxProgtools-1.9/openocd/bin/openocd.exe",
         "cortex-debug.JLinkGDBServerPath.windows": "C:/Program Files/SEGGER/JLink_V968/JLinkGDBServerCL.exe",
         "cortex-debug.JLinkGDBServerPath.osx": "C:/Program Files/SEGGER/JLink_V968/JLinkGDBServerCL.exe",
-        "cortex-debug.JLinkGDBServerPath.linux": "C:/Program Files/SEGGER/JLink_V968/JLinkGDBServerCL.exe"
+        "cortex-debug.JLinkGDBServerPath.linux": "C:/Program Files/SEGGER/JLink_V968/JLinkGDBServerCL.exe",
+        "C_Cpp.intelliSenseEngine": "disabled",
+        "clangd.detectExtensionConflicts": false,
+        "clangd.arguments": [
+            "--compile-commands-dir=${workspaceFolder}/build"
+        ]
     },
     "extensions": {
         "recommendations": [ "marus25.cortex-debug", "infineonag.modustoolbox-for-vscode", "dan-c-underwood.arm" ]

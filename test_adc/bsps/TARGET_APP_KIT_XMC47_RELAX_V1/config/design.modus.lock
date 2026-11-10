@@ -1,0 +1,5 @@
+HOSTNAME=EECS373-05
+PID=7492
+PIPE=\\.\PIPE\1aae2b98-17df-4e3d-a554-3234a44ec087
+LIBRARIES=C:/Users/ejhong/Documents/373-laser-target-practice/mtb_shared/mtb-xmclib-cat3/release-v4.7.0/props.json;C:/Users/ejhong/.modustoolbox/global/device-db/release-v4.41.0/props.json;
+USERNAME=ejhong

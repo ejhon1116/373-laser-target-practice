@@ -39,6 +39,19 @@
 
 #include "cybsp.h"
 #include "cy_utils.h"
+#include <stdio.h>
+
+int _write(int file, char *ptr, int len)
+{
+   (void)file;
+   for (int i = 0; i < len; i++){
+       if (ptr[i] == '\n'){
+           XMC_UART_CH_Transmit(CYBSP_DEBUG_UART_HW, '\r');
+       }
+       XMC_UART_CH_Transmit(CYBSP_DEBUG_UART_HW, ptr[i]);
+   }
+   return len;
+}
 
 int main(void)
 {
@@ -51,8 +64,32 @@ int main(void)
         CY_ASSERT(0);
     }
 
+    bool looking_for_second_edge = false;
+
     for (;;)
     {
+        uint32_t cap_val;
+        XMC_CCU4_STATUS_t status = XMC_CCU4_SLICE_GetLastCapturedTimerValue(CCU42_CC42, XMC_CCU4_SLICE_CAP_REG_SET_LOW, &cap_val);
+        
+        if (status == XMC_CCU4_STATUS_OK) 
+        {
+            if (!looking_for_second_edge) 
+            {
+                looking_for_second_edge = true;
+            } 
+            else 
+            {
+                uint16_t period_ticks = cap_val & 0xFFFF;
+
+                if (period_ticks > 0) 
+                {
+                    float freq = 1.0f / ((float)period_ticks * 55.555f * 1e-9f);
+                    printf("Period Ticks: %d | Frequency: %f Hz\n", period_ticks, freq);
+                }
+
+                looking_for_second_edge = false;
+            }
+        }
     }
 }
 
