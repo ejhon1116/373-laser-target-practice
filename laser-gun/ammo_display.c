@@ -64,7 +64,7 @@ static inline void spi_write_byte(uint8_t byte)
     XMC_SPI_CH_ClearStatusFlag(DISPLAY_SPI_HW, rx_flags);
     XMC_SPI_CH_Transmit(DISPLAY_SPI_HW, byte, XMC_SPI_CH_MODE_STANDARD);
     while ((XMC_SPI_CH_GetStatusFlag(DISPLAY_SPI_HW) & rx_flags) == 0U);
-    (void)XMC_SPI_CH_GetReceivedData(DISPLAY_SPI_HW); // discard dummy RX byte
+    (void)XMC_SPI_CH_GetReceivedData(DISPLAY_SPI_HW); // discard dummy RX bytefset
 }
 
 void send_lcd_command(uint8_t command, uint8_t *data, int size){
@@ -248,6 +248,57 @@ void set_charge_level(int chargeLevel, int maxCharge){
         fill_rect(20,21, 110, 38, COLOR_WHITE);
         int widthOfCharge = 11*chargeLevel;
         fill_rect(20, 21, widthOfCharge, 38, COLOR_RED);
+    }
+}
+
+//Draws a charater in row major order. Gets x,y coords, char, and fg and bg color
+void DrawChar5x7_Row(uint8_t x, uint8_t y, const uint8_t glyph[7], uint16_t fg, uint16_t bg){
+    if (x + 5 > LCD_WIDTH || y + 7 > LCD_HEIGHT) return;
+
+    // 5 wide (x to x+4) by 7 tall (y to y+6) = 35 pixels
+    SetAddressWindow(x, y, x + 4, y + 6);
+
+    uint8_t fg_hi = (fg >> 8) & 0xFF;
+    uint8_t fg_lo = fg & 0xFF;
+    uint8_t bg_hi = (bg >> 8) & 0xFF;
+    uint8_t bg_lo = bg & 0xFF;
+
+    for (uint8_t row = 0; row < 7; row++){
+        uint8_t bits = glyph[row];
+        for (uint8_t col = 0; col < 5; col++){
+            if (bits & (0x80 >> col)){
+                SPI_WriteByte(fg_hi);
+                SPI_WriteByte(fg_lo);
+            }else{
+                SPI_WriteByte(bg_hi);
+                SPI_WriteByte(bg_lo);
+            }
+        }
+    }
+}
+
+void DrawString5x7(uint8_t x, uint8_t y, const char *str, uint16_t fg, uint16_t bg){
+    while (*str){
+        char ch = *str++;
+        //if its not a char we reconize
+        if (ch < 0x20 || ch > 0x7E){
+            ch = '?';
+        }
+
+        //if the space is too small
+        if (x + 5 > LCD_WIDTH){
+            break;
+        } 
+
+        //draw the charater
+        DrawChar5x7_Row(x, y, font5x7[ch - 0x20], fg, bg);
+
+        // Draw 1-pixel spacing column between characters
+        if (x + 5 < LCD_WIDTH){
+            FillRect(x + 5, y, 1, 7, bg);
+        }
+
+        x += 6;
     }
 }
 
