@@ -1,48 +1,39 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
-#include "cybsp.h"
-#include "xmc_ccu4.h"
 
-// if not using device configurator
-#define LED_CLOCK_MODULE       CCU40
-#define LED_CLOCK_SLICE        CCU40_CC40
-#define LED_CLOCK_SLICE_NUM    0u
-#define WS_SHADOW       XMC_CCU4_SHADOW_TRANSFER_SLICE_0
-#define WS_IRQn         CCU40_0_IRQn
-#define WS_IRQHandler   CCU40_0_IRQHandler
-#define WS_PIN          P0_15
-#define WS_PIN_MODE     XMC_GPIO_MODE_OUTPUT_PUSH_PULL_ALT3
+#define NUM_RINGS            15u
+#define NUM_LED_IN_RING      24u
+#define NUM_LEDS             (NUM_RINGS * NUM_LED_IN_RING)
+#define NUM_START_RINGS      5u
 
-#define LED_PR           179u
-#define LED_CR_IDLE      0u
-
-#define NUM_RINGS 15u
-#define NUM_LED_IN_RING 24u
-#define NUM_START_RINGS 5u
+#define TARGET_LIFETIME_MS   5000u
+#define LED_MIN_FRAME_MS     20u
 
 typedef struct {
     uint8_t r;
     uint8_t g;
     uint8_t b;
-} led;
+} led_colour_t;
 
-static const led BLUE = {0, 0, 255};
+// Turn all LEDs off and set up CCU40 slice 0, P0.15, LED interrupt .
+void led_init(void);
 
-// static vars automatically zero-initialized
-static led led_buffer[360];
+/* Start a game: light NUM_START_RINGS random targets. now_ms = ms_ticks;
+ * it also seeds the random generator, so call it at a human-chosen moment
+ * (e.g. on a button press) for a different game every time. */
+// start the game
+ void led_start_game(uint32_t now_ms);
 
-// init clock and other setup
-void init_clock_setup();
+// end the game
+void led_stop_game(void);
 
-// set leds
-void set_leds();
+// updates leds
+void led_update(uint32_t now_ms);
 
-// initialize N leds for a specific amount of time
-void init_leds();
+// turn off a hit target and enable a new target
+bool led_target_hit(uint8_t ring, uint32_t now_ms);
 
-// turn off LED at index after it is shot
-void turn_off_led(int index);
-
-// turn on new LED after another one is shot/expires and countdown
-void turn_on_rand_led(int countdown_duration);
+// check if ring is currently active
+bool led_target_active(uint8_t ring);

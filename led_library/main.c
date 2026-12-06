@@ -37,9 +37,19 @@
 *                                                                              
 *****************************************************************************/
 
+#include <stdbool.h>
 #include "cybsp.h"
 #include "cy_utils.h"
-#include "systick.c"
+#include "systick.h"
+#include "led.h"
+
+#define GAME_LENGTH_MS  60000u
+
+// todo impl
+static int check_photoresistors(void)
+{
+    return -1;
+}
 
 int main(void)
 {
@@ -52,8 +62,39 @@ int main(void)
         CY_ASSERT(0);
     }
 
+    systick_init();
+    led_init();
+
+    // do gun shooting to start game
+    uint32_t game_start = ms_ticks;
+    bool game_running = true;
+    led_start_game(game_start);
+
     for (;;)
     {
+        uint32_t now = ms_ticks;
+
+        if (game_running)
+        {
+            if ((now - game_start) >= GAME_LENGTH_MS)
+            {
+                game_running = false;
+                led_stop_game();
+            }
+            else
+            {
+                int ring = check_photoresistors();
+                if (ring >= 0)
+                {
+                    if (led_target_hit((uint8_t)ring, now))
+                    {
+                        // increment score, etc
+                    }
+                }
+            }
+        }
+
+        led_update(now);
     }
 }
 
