@@ -38,6 +38,7 @@
 *****************************************************************************/
 
 #include "ammo_display.h"
+#include "cycfg_pins.h"
 
 // CONFIG NOTES
 // Uses channel USIC_CH0, spi 3.0. It is renamed to SPI0
@@ -55,27 +56,30 @@
 
 static inline void spi_write_byte(uint8_t byte)
 {
-    XMC_SPI_CH_ClearStatusFlag(DISPLAY_SPI_HW, XMC_SPI_CH_STATUS_FLAG_TRANSMIT_SHIFT_INDICATION);
+    // Wait for the RECEIVE flags, not TRANSMIT_SHIFT: TSIF is set when the byte
+    // *starts* shifting out, so DC could change while the byte is still on the wire.
+    // The receive flags are set only after the last bit has been clocked.
+    const uint32_t rx_flags = XMC_SPI_CH_STATUS_FLAG_RECEIVE_INDICATION |
+                              XMC_SPI_CH_STATUS_FLAG_ALTERNATIVE_RECEIVE_INDICATION;
+    XMC_SPI_CH_ClearStatusFlag(DISPLAY_SPI_HW, rx_flags);
     XMC_SPI_CH_Transmit(DISPLAY_SPI_HW, byte, XMC_SPI_CH_MODE_STANDARD);
-    while ((XMC_SPI_CH_GetStatusFlag(DISPLAY_SPI_HW) & XMC_SPI_CH_STATUS_FLAG_TRANSMIT_SHIFT_INDICATION) == 0U);
+    while ((XMC_SPI_CH_GetStatusFlag(DISPLAY_SPI_HW) & rx_flags) == 0U);
+    (void)XMC_SPI_CH_GetReceivedData(DISPLAY_SPI_HW); // discard dummy RX byte
 }
 
 void send_lcd_command(uint8_t command, uint8_t *data, int size){
+    // No delays needed: spi_write_byte() returns only after the byte is fully clocked out
     XMC_GPIO_SetOutputLow(DISPLAY_DC_PORT, DISPLAY_DC_PIN); //set to command mode
-    XMC_Delay(1);
 
     spi_write_byte(command);
 
     if(size == 0) {return;} //if no data, return
 
     XMC_GPIO_SetOutputHigh(DISPLAY_DC_PORT, DISPLAY_DC_PIN); //set to data mode
-    XMC_Delay(1);
 
     for(int i = 0; i < size; i++){
         spi_write_byte(data[i]);
     }
-
-    XMC_Delay(1);
 }
 
 void set_lcd_color(uint16_t color){    

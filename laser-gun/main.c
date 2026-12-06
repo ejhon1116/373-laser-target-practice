@@ -41,30 +41,42 @@
 #include "cy_utils.h"
 #include "ammo_display.h"
 #include "config.h"
+#include "cycfg_peripherals.h"
+#include "i2c.h"
+#include "gyro.h"
+#include "motor.h"
+#include "laser.h"
+#include "wireless_uart.h"
+
 
 volatile uint32_t ms_ticks = 0;
+volatile uint32_t laser_pulse_start = 0;
+
 void SysTick_Handler(void)
 {
     ms_ticks++;
+
+    laser_tick(ms_ticks);
+
+    motor_tick(ms_ticks);
 }
 
-// TODO: Need to set it up to enable the clock once a trigger occurs and then have a countdown
-// AND to disable the interrupt while its counting down to prevent spam firing
-
-
-volatile uint32_t laser_pulse_start = 0;
-volatile bool laser_on = false;
 volatile bool trigger_disabled = false;
+volatile uint32_t trigger_released_start = 0;
 volatile uint32_t ammo_count = MAX_AMMO;
 volatile bool update_display = false;
+volatile bool is_reloading = false;
+volatile uint32_t reload_start = 0;
+
 void IRQ3_Handler(void)
 {
     NVIC_DisableIRQ(IRQ3_IRQn);
-    XMC_CCU4_SLICE_StartTimer(LASER_PWM_CCU_HW);
+    laser_fire(LASER_PULSE_LENGTH, ms_ticks);
+    motor_buzz(FIRE_BUZZ_STRENGTH, FIRE_BUZZ_MS, ms_ticks); // strong kick on fire
+    wireless_uart_write(100);
     
-    // note the start of the laser pulse
+    // note the start of the laser pulse (used for trigger cooldown)
     laser_pulse_start = ms_ticks;
-    laser_on = true;   
     trigger_disabled = true;
 
     // update the ammo and queue a display update
@@ -79,11 +91,18 @@ void init() {
     // Setup systick
     SystemCoreClockUpdate();
     SysTick_Config(SystemCoreClock / 1000U); // tick every ms 
-    XMC_CCU4_SLICE_StopClearTimer(LASER_PWM_CCU_HW);
+    laser_init();
+    motor_init();
 
     init_lcd();
 
     set_charge_level(MAX_AMMO, MAX_AMMO);
+
+    init_gyro();
+
+    XMC_GPIO_SetMode(WIRELESS_UART_TX_PORT, WIRELESS_UART_TX_PIN,
+                   XMC_GPIO_MODE_OUTPUT_PUSH_PULL_ALT9);
+    wireless_uart_init();
 
 }
 
@@ -102,30 +121,57 @@ int main(void)
 
     for (;;)
     {
-        if(laser_on) {
-            if((ms_ticks - laser_pulse_start) > LASER_PULSE_LENGTH) {
-                XMC_CCU4_SLICE_StopClearTimer(LASER_PWM_CCU_HW);
-                laser_on = false;
-            }    
-        }
-        if(trigger_disabled) {
-            if(ms_ticks - laser_pulse_start > LASER_TRIGGER_COOLDOWN && ammo_count > 0) {
+        bool trigger_released = !XMC_GPIO_GetInput(TRIGGER_PORT, TRIGGER_PIN);
+        if(!trigger_released) trigger_released_start = ms_ticks;
+
+        if(trigger_disabled && !is_reloading && // only reenable if the trigger is currently 
+                                                // been disabled(from reloading or firing) and we are not currently reloading
+            ms_ticks - laser_pulse_start > LASER_TRIGGER_COOLDOWN && // and if its after the previous laser fire cooldown
+            trigger_released && ms_ticks - trigger_released_start > TRIGGER_DEBOUNCE_MS && // and if its not a debounce fire
+            ammo_count > 0 // and if we have ammo
+        ) {
                 NVIC_ClearPendingIRQ(IRQ3_IRQn);
                 NVIC_EnableIRQ(IRQ3_IRQn);
                 trigger_disabled = false;
-            }
         }
         if(update_display) {
             set_charge_level(ammo_count, MAX_AMMO);
-
             update_display = false;
         }
 
-        // for(int i = 10; i >= 0; i--){
-        //     XMC_Delay(500);
-        //     set_charge_level(i, MAX_AMMO);
-        // }
+
+        if(ms_ticks % GYRO_POLL_PERIOD == 0) {
+            if(exceeds_thresholds(RELOAD_THRESHOLDS)) {
+                // if we are starting a reload
+                if(!is_reloading) {
+                    reload_start = ms_ticks;
+                    is_reloading = true;
+                    NVIC_DisableIRQ(IRQ3_IRQn);
+                    trigger_disabled = true;
+                    continue;
+                }
+
+                if(ms_ticks - reload_start > RELOAD_TIME_PER_CHARGE && ammo_count != MAX_AMMO) {
+                    ammo_count = ammo_count >= MAX_AMMO ? MAX_AMMO : ammo_count+1;
+                    update_display = true;
+
+                    uint8_t buzz_strength = RELOAD_BUZZ_STRENGTH;
+                    uint32_t buzz_ms = RELOAD_BUZZ_MS;
+                    if(ammo_count == MAX_AMMO) {
+                        buzz_strength = MAX_AMMO_BUZZ_STRENGTH;
+                        buzz_ms = MAX_AMMO_BUZZ_MS;
+                    }
+                    
+                    motor_buzz(buzz_strength, buzz_ms, ms_ticks); 
+                    reload_start = ms_ticks;
+                }
+                
+            } else {
+                is_reloading = false;
+            }
+        }
     }
+
 }
 
 /* [] END OF FILE */
