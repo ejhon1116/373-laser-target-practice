@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 #define NUM_RINGS            15u
-#define NUM_LED_IN_RING      24u
+#define NUM_LED_IN_RING      16u
 #define NUM_LEDS             (NUM_RINGS * NUM_LED_IN_RING)
 #define NUM_START_RINGS      5u
 

@@ -11,7 +11,7 @@
 #define WS_IRQn         CCU40_0_IRQn
 #define WS_IRQHandler   CCU40_0_IRQHandler
 #define WS_PIN          P0_15
-#define WS_PIN_MODE     P0_15_AF_CCU40_OUT0 //ALT3
+#define WS_PIN_MODE     (XMC_GPIO_MODE_OUTPUT_PUSH_PULL | P0_15_AF_CCU40_OUT0) // push-pull ALT3
 
 #define WS_PR           179u
 #define WS_CR_1         115u
