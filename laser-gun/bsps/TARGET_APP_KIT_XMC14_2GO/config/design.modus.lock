@@ -1,5 +1,5 @@
 HOSTNAME=ubuntu
-PID=25361
-PIPE=/tmp/hardware-config-server-pipes-ejhong/090e350a-2676-429a-8a4e-8a91829983b5
-LIBRARIES=/home/ejhong/373-laser-target-practice/mtb_shared/mtb-xmclib-cat3/release-v4.7.0/props.json;/home/ejhong/.modustoolbox/global/device-db/release-v4.41.0/props.json;
+PID=8495
+PIPE=/tmp/hardware-config-server-pipes-ejhong/61286706-46f0-45fc-ab1f-bdf93e66a007
+LIBRARIES=/home/ejhong/.modustoolbox/global/device-db/release-v4.41.0/props.json;/home/ejhong/373-laser-target-practice/mtb_shared/mtb-xmclib-cat3/release-v4.7.0/props.json;
 USERNAME=ejhong
