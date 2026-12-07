@@ -39,7 +39,7 @@
 
 #include "cybsp.h"
 #include "cy_utils.h"
-#include "ammo_display.h"
+#include "display.h"
 #include "config.h"
 #include "cycfg_peripherals.h"
 #include "i2c.h"
@@ -47,10 +47,30 @@
 #include "motor.h"
 #include "laser.h"
 #include "wireless_uart.h"
+#include "font.h"
+#include <stdio.h>
 
 
 volatile uint32_t ms_ticks = 0;
 volatile uint32_t laser_pulse_start = 0;
+volatile uint32_t time_remaining = GAME_LENGTH_MS;
+volatile uint32_t seconds_remaining = GAME_LENGTH_MS / 1000; // snapshot taken in SysTick
+volatile bool timer_display_dirty = true;
+volatile uint32_t score = 0;
+volatile bool score_display_dirty = true;
+volatile bool score_flashing = false;    // score is green right after it goes up
+volatile uint32_t score_flash_start = 0;
+
+// PLACEHOLDER: call this when a hit is registered (e.g. from the target's
+// wireless message). Adds a point (capped at MAX_SCORE) and queues a redraw;
+// the main loop does the actual drawing, so this is safe to call from an ISR.
+void increase_score(void)
+{
+    if (score < MAX_SCORE) score++;
+    score_flash_start = ms_ticks;  // a new point restarts the green flash
+    score_flashing = true;
+    score_display_dirty = true;
+}
 
 void SysTick_Handler(void)
 {
@@ -59,19 +79,64 @@ void SysTick_Handler(void)
     laser_tick(ms_ticks);
 
     motor_tick(ms_ticks);
+
+    if(time_remaining > 0 && (--time_remaining) % 1000 == 0) {
+        // snapshot here: main may service the flag a few ms late, and reading
+        // time_remaining then (e.g. 57999) would floor to the wrong second
+        seconds_remaining = time_remaining / 1000;
+        timer_display_dirty = true;
+    }
 }
 
 volatile bool trigger_disabled = false;
 volatile uint32_t trigger_released_start = 0;
 volatile uint32_t ammo_count = MAX_AMMO;
-volatile bool update_display = false;
+volatile bool update_charge_display = false;
 volatile bool is_reloading = false;
+volatile bool infinite_ammo = false; // set by the power-up byte over wireless UART
+uint32_t powerup_start = 0;
+volatile bool pointing_at_sky = false;   // updated from the gyro every GYRO_POLL_PERIOD ms
+volatile uint32_t sky_shot_times[SKY_SHOTS_NEEDED]; // times of the most recent sky shots
+volatile uint8_t sky_shot_count = 0;     // how many entries of sky_shot_times are filled
+volatile bool sky_powerup_requested = false;
+
+// Starts (or restarts) the power-up: infinite ammo, full auto, rainbow battery
+static void start_powerup(void)
+{
+    powerup_start = ms_ticks;
+    if(!infinite_ammo) {
+        infinite_ammo = true;
+        ammo_count = MAX_AMMO;
+        update_charge_display = true;
+    }
+}
+
+// Records a shot taken while pointing at the sky. If it's the 3rd one within
+// SKY_SHOT_WINDOW_MS, asks the main loop to start the power-up. Runs in the
+// trigger IRQ, so it only sets a flag; it uses the gyro reading from the main loop.
+static void record_sky_shot(void)
+{
+    // shift out the oldest time and add this one at the end
+    for(int i = 0; i < SKY_SHOTS_NEEDED - 1; i++) sky_shot_times[i] = sky_shot_times[i + 1];
+    sky_shot_times[SKY_SHOTS_NEEDED - 1] = ms_ticks;
+    if(sky_shot_count < SKY_SHOTS_NEEDED) sky_shot_count++;
+
+    if(sky_shot_count == SKY_SHOTS_NEEDED &&
+       ms_ticks - sky_shot_times[0] <= SKY_SHOT_WINDOW_MS) {
+        sky_powerup_requested = true;
+        sky_shot_count = 0; // need 3 fresh sky shots to trigger it again
+    }
+}
+uint32_t rainbow_last_frame = 0;
+uint16_t rainbow_hue = 0;
 volatile uint32_t reload_start = 0;
 
-void IRQ3_Handler(void)
+// Fires one shot. Called from the trigger IRQ, and from the main loop for full auto.
+// The caller must have disabled IRQ3 first so a shot can't be fired twice.
+static void fire_shot(void)
 {
-    NVIC_DisableIRQ(IRQ3_IRQn);
     laser_fire(LASER_PULSE_LENGTH, ms_ticks);
+    increase_score(); // TEMP: score on every shot to test the score display -- REMOVE
     motor_buzz(FIRE_BUZZ_STRENGTH, FIRE_BUZZ_MS, ms_ticks); // strong kick on fire
     wireless_uart_write(100);
     
@@ -79,9 +144,20 @@ void IRQ3_Handler(void)
     laser_pulse_start = ms_ticks;
     trigger_disabled = true;
 
-    // update the ammo and queue a display update
-    ammo_count--;
-    update_display = true;
+    // 3 quick shots at the sky start the power-up (not counted while it's already on)
+    if(pointing_at_sky && !infinite_ammo) record_sky_shot();
+
+    // update the ammo and queue a display update (no change while infinite ammo is on)
+    if(!infinite_ammo) {
+        ammo_count--;
+        update_charge_display = true;
+    }
+}
+
+void IRQ3_Handler(void)
+{
+    NVIC_DisableIRQ(IRQ3_IRQn);
+    fire_shot();
 }
 
 void init() {
@@ -121,6 +197,25 @@ int main(void)
 
     for (;;)
     {
+        // infinite_ammo = true;
+        // update_charge_display = true;
+
+        if(timer_display_dirty) {
+            timer_display_dirty = false;
+            update_timer_display(seconds_remaining);
+        }
+
+        // flash is over: redraw the score in black
+        if(score_flashing && ms_ticks - score_flash_start >= SCORE_FLASH_MS) {
+            score_flashing = false;
+            score_display_dirty = true;
+        }
+
+        if(score_display_dirty) {
+            score_display_dirty = false;
+            update_score_display(score, score_flashing ? SCORE_FLASH_COLOR : COLOR_BLACK);
+        }
+
         bool trigger_released = !XMC_GPIO_GetInput(TRIGGER_PORT, TRIGGER_PIN);
         if(!trigger_released) trigger_released_start = ms_ticks;
 
@@ -134,13 +229,50 @@ int main(void)
                 NVIC_EnableIRQ(IRQ3_IRQn);
                 trigger_disabled = false;
         }
-        if(update_display) {
-            set_charge_level(ammo_count, MAX_AMMO);
-            update_display = false;
+
+        // full auto during the power-up: the trigger IRQ only fires on a press edge,
+        // so while it's held down, fire again from here each time the cooldown ends
+        if(infinite_ammo && !trigger_released && !is_reloading &&
+           ms_ticks - laser_pulse_start > LASER_TRIGGER_COOLDOWN) {
+            NVIC_DisableIRQ(IRQ3_IRQn);
+            fire_shot();
+        }
+
+        uint8_t rx_byte;
+        while(wireless_uart_read(&rx_byte)) {
+            // getting it again while active restarts the 10 s
+            if(rx_byte == POWERUP_UART_BYTE) start_powerup();
+        }
+
+        if(sky_powerup_requested) {
+            sky_powerup_requested = false;
+            start_powerup();
+        }
+
+        // power-up ran out: back to normal ammo, starting from a full battery
+        if(infinite_ammo && ms_ticks - powerup_start >= POWERUP_DURATION_MS) {
+            infinite_ammo = false;
+            ammo_count = MAX_AMMO;
+            update_charge_display = true;
+        }
+
+        if(update_charge_display) {
+            update_charge_display = false;
+            if(!infinite_ammo) set_charge_level(ammo_count, MAX_AMMO);
+            else rainbow_last_frame = ms_ticks - RAINBOW_FRAME_MS; // draw the rainbow right away
+        }
+
+        // cycle the rainbow battery while the power-up is on
+        if(infinite_ammo && ms_ticks - rainbow_last_frame >= RAINBOW_FRAME_MS) {
+            rainbow_last_frame = ms_ticks;
+            draw_battery_rainbow(rainbow_hue);
+            rainbow_hue = (rainbow_hue + RAINBOW_HUE_STEP) % 360;
         }
 
 
         if(ms_ticks % GYRO_POLL_PERIOD == 0) {
+            pointing_at_sky = exceeds_thresholds(SKY_THRESHOLDS);
+
             if(exceeds_thresholds(RELOAD_THRESHOLDS)) {
                 // if we are starting a reload
                 if(!is_reloading) {
@@ -153,7 +285,7 @@ int main(void)
 
                 if(ms_ticks - reload_start > RELOAD_TIME_PER_CHARGE && ammo_count != MAX_AMMO) {
                     ammo_count = ammo_count >= MAX_AMMO ? MAX_AMMO : ammo_count+1;
-                    update_display = true;
+                    update_charge_display = true;
 
                     uint8_t buzz_strength = RELOAD_BUZZ_STRENGTH;
                     uint32_t buzz_ms = RELOAD_BUZZ_MS;

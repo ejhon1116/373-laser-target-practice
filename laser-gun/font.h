@@ -9,7 +9,7 @@
 #define FONT_FIRST_CHAR 0x20
 #define FONT_LAST_CHAR  0x7E
 
-const uint8_t font5x7[FONT_LAST_CHAR - FONT_FIRST_CHAR + 1][5] = {
+static const uint8_t font5x7[FONT_LAST_CHAR - FONT_FIRST_CHAR + 1][5] = {
   {0x00, 0x00, 0x00, 0x00, 0x00}, // (space)
   {0x00, 0x00, 0x5F, 0x00, 0x00}, // !
   {0x00, 0x07, 0x00, 0x07, 0x00}, // "
