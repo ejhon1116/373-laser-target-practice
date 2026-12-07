@@ -10,6 +10,7 @@
 
 #define TARGET_LIFETIME_MS   5000u
 #define LED_MIN_FRAME_MS     20u
+#define HIT_FLASH_MS         500u   // how long a hit target stays green
 
 typedef struct {
     uint8_t r;
@@ -29,7 +30,7 @@ void led_stop_game(void);
 // updates leds
 void led_update(uint32_t now_ms);
 
-// turn off a hit target and enable a new target
+// flash a hit target green, then turn it off, and enable a new target
 bool led_target_hit(uint8_t ring, uint32_t now_ms);
 
 // check if ring is currently active

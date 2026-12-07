@@ -42,14 +42,9 @@
 #include "cy_utils.h"
 #include "systick.h"
 #include "led.h"
+#include "photots.h"
 
 #define GAME_LENGTH_MS  60000u
-
-// todo impl
-static int check_photoresistors(void)
-{
-    return -1;
-}
 
 int main(void)
 {
@@ -64,36 +59,48 @@ int main(void)
 
     systick_init();
     led_init();
+    photots_init();
 
-    // do gun shooting to start game
+    // todo: some other method to start game; reset button is fine for now
     uint32_t game_start = ms_ticks;
     bool game_running = true;
     led_start_game(game_start);
 
-    for (;;)
-    {
+    for (;;) {
         uint32_t now = ms_ticks;
 
-        if (game_running)
-        {
-            if ((now - game_start) >= GAME_LENGTH_MS)
-            {
+        if (game_running) {
+            if ((now - game_start) >= GAME_LENGTH_MS) {
                 game_running = false;
                 led_stop_game();
-            }
-            else
-            {
-                int ring = check_photoresistors();
-                if (ring >= 0)
-                {
-                    if (led_target_hit((uint8_t)ring, now))
-                    {
-                        // increment score, etc
+            } else {
+                // hits array
+                gun_t hits[NUM_PHOTOTS];
+                
+                // if some phototransistors were hit
+                if (check_phototransistors(now, hits) > 0) {
+                    // note which targets were up before handling any hit, so a
+                    // target spawned by one hit can't be cleared by another hit
+                    // from this same check
+                    
+                    // set past active rings
+                    bool was_active[NUM_RINGS];
+                    for (uint8_t r = 0; r < NUM_RINGS; r++) {
+                        was_active[r] = led_target_active(r);
+                    }
+
+                    // if the target was active and was shot
+                    for (uint8_t r = 0; r < NUM_RINGS; r++) {
+                        if (hits[r] != GUN_NONE && was_active[r] && led_target_hit(r, now)) {
+                            // TODO: increment score for hits[r] (GUN_1 or GUN_2), etc
+                            gun_t shot_by = hits[r];
+                            (void)shot_by;
+                            int j = 1;
+                        }
                     }
                 }
             }
         }
-
         led_update(now);
     }
 }

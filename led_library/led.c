@@ -26,7 +26,10 @@
 #define WS_MAX_PERIODS  (WS_FIRST_IDLE + WS_NUM_BITS + WS_POST_IDLE)
 
 // initial color blue
-static const led_color_t TARGET_COLOR = { 0, 0, 255 };
+static const led_color_t BLUE = { 0, 0, 255 };
+
+// color of a target that was just hit
+static const led_color_t GREEN = { 0, 255, 0 };
 
 static uint8_t           ws_buf[WS_NUM_BYTES];      // contains the values of each LED, in numbers 
 static uint16_t          ws_cr[WS_MAX_PERIODS];     // contains the corresponding compare values for each bit in ws_buf
@@ -40,6 +43,8 @@ typedef struct {
     bool active;
     uint32_t start_ms;
     uint8_t lit;
+    bool hit_flash;         // showing green after being hit
+    uint32_t hit_ms;        // when it was hit
 } target_t;
 
 static target_t targets[NUM_RINGS];
@@ -180,12 +185,12 @@ static uint32_t rng_next() {
 }
 
 // set all leds from 0-lit on
-static void draw_ring(uint32_t ring, uint8_t lit) {
+static void draw_ring(uint32_t ring, uint8_t lit, led_color_t color) {
     static const led_color_t OFF = {0, 0, 0};
     uint32_t first = ring * NUM_LED_IN_RING;
 
     for (uint32_t i = 0; i < NUM_LED_IN_RING; i++) {
-        ws_set(first + i, (i < lit) ? TARGET_COLOR : OFF);
+        ws_set(first + i, (i < lit) ? color : OFF);
     }
 
     // set dirty since ws changed since last frame
@@ -196,7 +201,8 @@ static void draw_ring(uint32_t ring, uint8_t lit) {
 static void clear_target(uint8_t ring) {
     targets[ring].active = false;
     targets[ring].lit = 0;
-    draw_ring(ring, 0);
+    targets[ring].hit_flash = false;
+    draw_ring(ring, 0, BLUE);
 }
 
 // spawn random target
@@ -207,7 +213,8 @@ static void spawn_target(uint32_t now_ms) {
     uint32_t n = 0;
 
     for (uint8_t r = 0; r < NUM_RINGS; r++) {
-        if (!targets[r].active) {
+        // a ring still flashing green is not free
+        if (!targets[r].active && !targets[r].hit_flash) {
             free_rings[n] = r;
             n++;
         }
@@ -224,7 +231,7 @@ static void spawn_target(uint32_t now_ms) {
     targets[ring].active = true;
     targets[ring].start_ms = now_ms;
     targets[ring].lit = NUM_LED_IN_RING;
-    draw_ring(ring, NUM_LED_IN_RING);
+    draw_ring(ring, NUM_LED_IN_RING, BLUE);
 }
 
 // initialize the leds
@@ -233,6 +240,7 @@ void led_init() {
     for (uint8_t r = 0; r < NUM_RINGS; r++) {
         targets[r].active = false;
         targets[r].lit = 0;
+        targets[r].hit_flash = false;
     }
     
     // clear out the DIN array 
@@ -262,7 +270,7 @@ void led_start_game(uint32_t now_ms) {
 
     // clear all the targets 
     for (uint8_t r = 0; r < NUM_RINGS; r++) {
-        if (targets[r].active) {
+        if (targets[r].active || targets[r].hit_flash) {
             clear_target(r);
         }
     }
@@ -276,7 +284,7 @@ void led_start_game(uint32_t now_ms) {
 // turn off all of the targets
 void led_stop_game() {
     for (uint8_t r = 0; r < NUM_RINGS; r++) {
-        if (targets[r].active) {
+        if (targets[r].active || targets[r].hit_flash) {
             clear_target(r);
         }
     }
@@ -287,13 +295,20 @@ bool led_target_active(uint8_t ring) {
     return (ring < NUM_RINGS) && targets[ring].active;
 }
 
-// turn off old target and spawn new target
+// show the hit target green for HIT_FLASH_MS, then turn it off, and spawn a new target
 bool led_target_hit(uint8_t ring, uint32_t now_ms) {
     if (!led_target_active(ring)) {
         return false;
     }
 
-    clear_target(ring);
+    // no longer shootable, but keep the ring lit green
+    targets[ring].active = false;
+    targets[ring].hit_flash = true;
+    targets[ring].hit_ms = now_ms;
+    targets[ring].lit = NUM_LED_IN_RING;
+    draw_ring(ring, NUM_LED_IN_RING, GREEN);
+
+    // spawn the new target on a different ring (this one isn't free while green)
     spawn_target(now_ms);
     return true;
 }
@@ -303,6 +318,15 @@ void led_update(uint32_t now_ms) {
     for (uint8_t r = 0; r < NUM_RINGS; r++) {
         // if the ring is not active pass
         target_t *t = &targets[r];
+
+        // a hit target turns off once its green flash is over
+        if (t->hit_flash) {
+            if ((now_ms - t->hit_ms) >= HIT_FLASH_MS) {
+                clear_target(r);
+            }
+            continue;
+        }
+
         if (!t->active) {
             continue;
         }
@@ -328,7 +352,7 @@ void led_update(uint32_t now_ms) {
         // if the remaining number of lights is not what is currently showing, show those lights
         if (lit != t->lit) {
             t->lit = lit;
-            draw_ring(r, lit);
+            draw_ring(r, lit, BLUE);
         }
     }
 
