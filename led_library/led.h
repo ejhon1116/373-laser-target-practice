@@ -15,14 +15,11 @@ typedef struct {
     uint8_t r;
     uint8_t g;
     uint8_t b;
-} led_colour_t;
+} led_color_t;
 
 // Turn all LEDs off and set up CCU40 slice 0, P0.15, LED interrupt .
 void led_init(void);
 
-/* Start a game: light NUM_START_RINGS random targets. now_ms = ms_ticks;
- * it also seeds the random generator, so call it at a human-chosen moment
- * (e.g. on a button press) for a different game every time. */
 // start the game
  void led_start_game(uint32_t now_ms);
 
