@@ -17,7 +17,7 @@ typedef struct {
     uint8_t b;
 } led_color_t;
 
-// Turn all LEDs off and set up CCU40 slice 0, P0.15, LED interrupt .
+// Turn all LEDs off and set up CCU40 slice 2 (CC42), P1.1, LED interrupt.
 void led_init(void);
 
 // start the game

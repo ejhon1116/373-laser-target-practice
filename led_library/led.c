@@ -5,13 +5,13 @@
 #include "xmc_gpio.h"
 
 #define WS_MODULE       CCU40
-#define WS_SLICE        CCU40_CC40
-#define WS_SLICE_NUM    0u
-#define WS_SHADOW       XMC_CCU4_SHADOW_TRANSFER_SLICE_0
-#define WS_IRQn         CCU40_0_IRQn
+#define WS_SLICE        CCU40_CC42                          // P1.1 = CCU40.OUT2 -> slice 2
+#define WS_SLICE_NUM    2u
+#define WS_SHADOW       XMC_CCU4_SHADOW_TRANSFER_SLICE_2
+#define WS_IRQn         CCU40_0_IRQn                        // period match routed to SR0
 #define WS_IRQHandler   CCU40_0_IRQHandler
-#define WS_PIN          P0_15
-#define WS_PIN_MODE     (XMC_GPIO_MODE_OUTPUT_PUSH_PULL | P0_15_AF_CCU40_OUT0) // push-pull ALT3
+#define WS_PIN          P1_1
+#define WS_PIN_MODE     (XMC_GPIO_MODE_OUTPUT_PUSH_PULL | P1_1_AF_CCU40_OUT2) // push-pull ALT3
 
 #define WS_PR           179u
 #define WS_CR_1         115u
