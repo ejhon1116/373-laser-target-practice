@@ -138,10 +138,12 @@ static void ws_show_async() {
     uint32_t pre = ws_first ? WS_FIRST_IDLE : WS_PRE_IDLE;
     ws_first = false;
 
+    // add pre idles
     for (uint32_t i = 0; i < pre; i++) {
         ws_cr[k++] = WS_CR_IDLE;
     }
     
+    // for each bit, set the appropriate ws_cr value
     for (uint32_t byte = 0; byte < WS_NUM_BYTES; byte++) {
         uint8_t v = ws_buf[byte];
         for (uint8_t mask = 0x80; mask != 0; mask >>= 1) {
@@ -149,14 +151,21 @@ static void ws_show_async() {
         }
     }
     
+    // add 240 idles at the end
     for (uint32_t i = 0; i < WS_POST_IDLE; i++) {
         ws_cr[k++] = WS_CR_IDLE;
     }
 
+    // set length to total length of ws_cr
     ws_len = k;
+
+    // set beginning index to 0 
     ws_period = 0;
+
+    // set active
     ws_active = true;
 
+    // allow period match to occur
     XMC_CCU4_SLICE_ClearEvent(WS_SLICE, XMC_CCU4_SLICE_IRQ_ID_PERIOD_MATCH);
     NVIC_ClearPendingIRQ(WS_IRQn);
     XMC_CCU4_SLICE_EnableEvent(WS_SLICE, XMC_CCU4_SLICE_IRQ_ID_PERIOD_MATCH);
@@ -289,34 +298,43 @@ bool led_target_hit(uint8_t ring, uint32_t now_ms) {
     return true;
 }
 
-// update the leds
+// update leds
 void led_update(uint32_t now_ms) {
     for (uint8_t r = 0; r < NUM_RINGS; r++) {
+        // if the ring is not active pass
         target_t *t = &targets[r];
         if (!t->active) {
             continue;
         }
 
+        // check time since start
         uint32_t elapsed = now_ms - t->start_ms;
+
+        // if elapsed time is negative, set to 0
         if ((int32_t)elapsed < 0) {
             elapsed = 0;
         }
 
+        // if elapsed is more than the target lifetime, clear the target and spawn a new one
         if (elapsed >= TARGET_LIFETIME_MS) {
             clear_target(r);
             spawn_target(now_ms);
             continue;
         }
 
-        uint8_t lit = (uint8_t)(NUM_LED_IN_RING -
-                                (elapsed * NUM_LED_IN_RING) / TARGET_LIFETIME_MS);
+        // otherwise, calculate the number of lights that should be remaining given the elapsed time
+        uint8_t lit = (uint8_t)(NUM_LED_IN_RING - (elapsed * NUM_LED_IN_RING) / TARGET_LIFETIME_MS);
+        
+        // if the remaining number of lights is not what is currently showing, show those lights
         if (lit != t->lit) {
             t->lit = lit;
             draw_ring(r, lit);
         }
     }
 
+    // if at least one light needs to be updated, a frame isn't currently being sent, and max 50 times per second 
     if (dirty && !ws_busy() && (now_ms - last_frame_ms) >= LED_MIN_FRAME_MS) {
+        // set dirty to false
         dirty = false;
         last_frame_ms = now_ms;
         ws_show_async();
