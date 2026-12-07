@@ -43,8 +43,33 @@
 #include "systick.h"
 #include "led.h"
 #include "photots.h"
+#include "wireless_uart.h"
 
-#define GAME_LENGTH_MS  60000u
+#define GAME_LENGTH_MS      60000u
+#define BTN_DEBOUNCE_MS     20u
+
+// start button: P15.12 (CYBSP_USER_BTN2), active low.
+// returns true once per press, after the pin has been stably low for BTN_DEBOUNCE_MS.
+static bool start_button_pressed(uint32_t now)
+{
+    static bool stable_pressed = false;   // debounced state
+    static bool last_raw = false;         // last raw reading
+    static uint32_t last_change = 0;      // time raw reading last changed
+
+    bool raw = (XMC_GPIO_GetInput(CYBSP_USER_BTN2_PORT, CYBSP_USER_BTN2_PIN) == 0u);
+
+    if (raw != last_raw) {
+        last_raw = raw;
+        last_change = now;
+    }
+
+    if ((raw != stable_pressed) && ((now - last_change) >= BTN_DEBOUNCE_MS)) {
+        stable_pressed = raw;
+        return stable_pressed;  // report only the press edge
+    }
+
+    return false;
+}
 
 int main(void)
 {
@@ -60,14 +85,22 @@ int main(void)
     systick_init();
     led_init();
     photots_init();
+    wireless_uart_init(); // enables the UART interrupts; without this only the first byte ever goes out
 
-    // todo: some other method to start game; reset button is fine for now
-    uint32_t game_start = ms_ticks;
-    bool game_running = true;
-    led_start_game(game_start);
+    // game starts when the start button is pressed
+    uint32_t game_start = 0;
+    bool game_running = false;
 
     for (;;) {
         uint32_t now = ms_ticks;
+
+        // start button only starts a new game while one isn't running
+        if (start_button_pressed(now) && !game_running) {
+            game_start = now;
+            game_running = true;
+            led_start_game(game_start);
+            wireless_uart_write(0); // tell the guns the game started (starts their timers)
+        }
 
         if (game_running) {
             if ((now - game_start) >= GAME_LENGTH_MS) {
@@ -94,8 +127,12 @@ int main(void)
                         if (hits[r] != GUN_NONE && was_active[r] && led_target_hit(r, now)) {
                             // TODO: increment score for hits[r] (GUN_1 or GUN_2), etc
                             gun_t shot_by = hits[r];
-                            (void)shot_by;
-                            int j = 1;
+                            
+                            if(shot_by == GUN_1) {
+                                wireless_uart_write(1);
+                            } else if(shot_by == GUN_2) {
+                                wireless_uart_write(2);
+                            }
                         }
                     }
                 }

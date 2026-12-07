@@ -25,7 +25,10 @@
         "cortex-debug.JLinkGDBServerPath.osx": "JLinkGDBServerCLExe",
         "cortex-debug.JLinkGDBServerPath.linux": "JLinkGDBServerCLExe",
         "C_Cpp.intelliSenseEngine": "disabled",
-        "clangd.detectExtensionConflicts": false
+        "clangd.detectExtensionConflicts": false,
+        "clangd.arguments": [
+            "--compile-commands-dir=${workspaceFolder}/build"
+        ]
     },
     "extensions": {
         "recommendations": [ "marus25.cortex-debug", "infineonag.modustoolbox-for-vscode", "dan-c-underwood.arm" ]
