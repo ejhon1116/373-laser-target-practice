@@ -4,10 +4,11 @@
 
 volatile uint32_t ms_ticks = 0u;
 
-void systick_init(void)
+// init 1 ms systick interrupt at priority 2 to not interfere with LED display interrupt 
+void systick_init()
 {
-    SysTick_Config(SystemCoreClock / 1000u);   /* 1 ms tick */
-    NVIC_SetPriority(SysTick_IRQn, 2u);
+    SysTick_Config(SystemCoreClock / 1000);
+    NVIC_SetPriority(SysTick_IRQn, 2);
 }
 
 // Increment ms_ticks every ms

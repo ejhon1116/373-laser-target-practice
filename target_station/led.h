@@ -19,13 +19,13 @@ typedef struct {
 } led_color_t;
 
 // Turn all LEDs off and set up CCU40 slice 2 (CC42), P1.1, LED interrupt.
-void led_init(void);
+void led_init();
 
 // start the game
  void led_start_game(uint32_t now_ms);
 
 // end the game
-void led_stop_game(void);
+void led_stop_game();
 
 // updates leds
 void led_update(uint32_t now_ms);
