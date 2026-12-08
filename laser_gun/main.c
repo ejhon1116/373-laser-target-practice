@@ -56,24 +56,96 @@ volatile uint32_t laser_pulse_start = 0;
 volatile uint32_t time_remaining = GAME_LENGTH_MS;
 volatile uint32_t seconds_remaining = GAME_LENGTH_MS / 1000; // snapshot taken in SysTick
 volatile bool timer_display_dirty = true;
-volatile bool game_started = false; // set when the start byte (0) arrives over wireless UART
+volatile bool game_started = false; // set when the start packet arrives over wireless UART
 volatile uint32_t score = 0;
 volatile bool score_display_dirty = true;
 volatile uint32_t opponent_score = 0;    // hits the other gun got this game (for the game over screen)
 volatile uint32_t shots_fired = 0;       // shots taken during this game (for accuracy)
+uint32_t last_game_start = 0;            // when the last start packet was acted on
 bool game_over_shown = false;            // results screen is up; the normal HUD isn't drawn
 volatile bool score_flashing = false;    // score is green right after it goes up
 volatile uint32_t score_flash_start = 0;
 
-// Called when a hit for this player arrives over wireless UART.
-// Adds a point (capped at MAX_SCORE) and queues a redraw;
-// the main loop does the actual drawing, so this is safe to call from an ISR.
-void increase_score(void)
+// Called when a score packet arrives over wireless UART. The station sends the
+// full totals, so this just takes them (re-sent packets change nothing).
+// Flashes the score if it went up and queues a redraw; the main loop does the drawing.
+static void set_scores(uint32_t my_score, uint32_t opp_score)
 {
-    if (score < MAX_SCORE) score++;
-    score_flash_start = ms_ticks;  // a new point restarts the green flash
-    score_flashing = true;
-    score_display_dirty = true;
+    if (my_score > MAX_SCORE) my_score = MAX_SCORE;
+    if (my_score != score) {
+        if (my_score > score) {
+            score_flash_start = ms_ticks;  // a new point restarts the green flash
+            score_flashing = true;
+        }
+        score = my_score;
+        score_display_dirty = true;
+    }
+    opponent_score = opp_score;
+}
+
+static void start_powerup(void);
+static void start_game(uint32_t length_ms);
+static bool infinite_ammo_active_recently(void);
+
+// Collects score packets byte by byte (format in wireless_uart.h).
+static uint8_t pkt[PKT_LEN];
+static uint8_t pkt_len = 0;  // 0 = not inside a packet
+
+// Returns true if the byte was part of a score packet
+static bool handle_packet_byte(uint8_t byte)
+{
+    if (byte == PKT_SCORE || byte == PKT_FINAL || byte == PKT_POWERUP || byte == PKT_START) {
+        // a type byte always starts a new packet (drops any half-received one)
+        pkt[0] = byte;
+        pkt_len = 1;
+        return true;
+    }
+    if (pkt_len == 0) return false;
+
+    // data bytes are always in this range; anything else means the packet was cut off
+    if (byte < SCORE_OFFSET || byte > SCORE_OFFSET + SCORE_MAX_SENT) {
+        pkt_len = 0;
+        return false;
+    }
+
+    pkt[pkt_len++] = byte;
+    if (pkt_len < PKT_LEN) return true;
+    pkt_len = 0;
+
+    uint8_t type = pkt[0];
+    uint8_t p1 = pkt[1] - SCORE_OFFSET;
+    uint8_t p2 = pkt[2] - SCORE_OFFSET;
+    if (pkt[3] != score_pkt_checksum(type, p1, p2)) return true;  // corrupted, wait for the next one
+
+    if (type == PKT_START) {
+        // starts a new game, or restarts the current one, using the station's game length.
+        // The station sends it a few times in a row, so repeats right after a start are ignored.
+        uint32_t length_ms = ((uint32_t)p1 + 100u * p2) * 1000u;
+        if (length_ms > 0u && (!game_started || ms_ticks - last_game_start >= START_REPEAT_IGNORE_MS)) {
+            last_game_start = ms_ticks;
+            start_game(length_ms);
+        }
+        return true;
+    }
+    if (!game_started) return true;
+
+    uint32_t mine = PLAYER_NUM == 1 ? p1 : p2;
+    uint32_t theirs = PLAYER_NUM == 1 ? p2 : p1;
+
+    if (type == PKT_POWERUP) {
+        // rainbow target hit: power-up for the player who hit it, during the game only
+        if (p1 == PLAYER_NUM && p2 == PLAYER_NUM && time_remaining > 0 && !infinite_ammo_active_recently()) {
+            start_powerup();
+        }
+    } else if (type == PKT_SCORE && time_remaining > 0) {
+        set_scores(mine, theirs);
+    } else if (type == PKT_FINAL) {
+        // final word from the station: correct the results screen if it was already drawn
+        bool changed = mine != score || theirs != opponent_score;
+        set_scores(mine, theirs);
+        if (changed && game_over_shown) draw_game_over(score, opponent_score, shots_fired);
+    }
+    return true;
 }
 
 void SysTick_Handler(void)
@@ -105,6 +177,13 @@ volatile uint32_t sky_shot_times[SKY_SHOTS_NEEDED]; // times of the most recent 
 volatile uint8_t sky_shot_count = 0;     // how many entries of sky_shot_times are filled
 volatile bool sky_powerup_requested = false;
 
+// The station sends each power-up packet a few times; this keeps the repeats
+// (which arrive right after the first) from pushing the 10 s back.
+static bool infinite_ammo_active_recently(void)
+{
+    return infinite_ammo && (ms_ticks - powerup_start) < POWERUP_REPEAT_IGNORE_MS;
+}
+
 // Starts (or restarts) the power-up: infinite ammo, full auto, rainbow battery
 static void start_powerup(void)
 {
@@ -116,9 +195,9 @@ static void start_powerup(void)
     }
 }
 
-// Starts a fresh game: score back to 00, timer back to full and counting down,
+// Starts a fresh game: score back to 00, timer set to length_ms and counting down,
 // full ammo, and any running power-up ended.
-static void start_game(void)
+static void start_game(uint32_t length_ms)
 {
     // coming from the results screen: put the normal screen back
     if(game_over_shown) {
@@ -133,8 +212,8 @@ static void start_game(void)
     score_flashing = false;
     score_display_dirty = true;
 
-    seconds_remaining = GAME_LENGTH_MS / 1000;
-    time_remaining = GAME_LENGTH_MS;
+    seconds_remaining = length_ms / 1000;
+    time_remaining = length_ms;
     timer_display_dirty = true;
 
     infinite_ammo = false;
@@ -171,7 +250,6 @@ static void fire_shot(void)
 {
     laser_fire(LASER_PULSE_LENGTH, ms_ticks);
     motor_buzz(FIRE_BUZZ_STRENGTH, FIRE_BUZZ_MS, ms_ticks); // strong kick on fire
-    wireless_uart_write(100);
     
     // note the start of the laser pulse (used for trigger cooldown)
     laser_pulse_start = ms_ticks;
@@ -267,27 +345,20 @@ int main(void)
         }
 
         // full auto during the power-up: the trigger IRQ only fires on a press edge,
-        // so while it's held down, fire again from here each time the cooldown ends
+        // so while it's held down, fire again from here every POWERUP_AUTO_FIRE_MS
         if(infinite_ammo && !trigger_released && !is_reloading &&
-           ms_ticks - laser_pulse_start > LASER_TRIGGER_COOLDOWN) {
+           ms_ticks - laser_pulse_start > POWERUP_AUTO_FIRE_MS) {
             NVIC_DisableIRQ(IRQ3_IRQn);
             fire_shot();
         }
 
         uint8_t rx_byte;
         while(wireless_uart_read(&rx_byte)) {
+            // score packets from the station
+            if(handle_packet_byte(rx_byte)) continue;
+
             // getting it again while active restarts the 10 s
             if(rx_byte == POWERUP_UART_BYTE) start_powerup();
-
-            // start byte: begins the first game, or a new one once time has run out
-            // (ignored while a game is in progress)
-            else if(rx_byte == GAME_START_UART_BYTE && (!game_started || time_remaining == 0)) start_game();
-
-            // a hit for this player: only counts while the game is running
-            else if(rx_byte == PLAYER_NUM && game_started && time_remaining > 0) increase_score();
-
-            // a hit for the other player: just count it for the results screen
-            else if(rx_byte == OPPONENT_NUM && game_started && time_remaining > 0) opponent_score++;
         }
 
         // time ran out: show the results screen (once per game)
@@ -318,7 +389,11 @@ int main(void)
         // cycle the rainbow battery while the power-up is on
         if(infinite_ammo && !game_over_shown && ms_ticks - rainbow_last_frame >= RAINBOW_FRAME_MS) {
             rainbow_last_frame = ms_ticks;
-            draw_battery_rainbow(rainbow_hue);
+            // the rainbow drains from full to empty as the power-up runs out
+            uint32_t elapsed = ms_ticks - powerup_start;
+            uint32_t left = elapsed < POWERUP_DURATION_MS ? POWERUP_DURATION_MS - elapsed : 0;
+            uint8_t filled = (uint8_t)((left * BATTERY_FILL_W + POWERUP_DURATION_MS - 1) / POWERUP_DURATION_MS);
+            draw_battery_rainbow(rainbow_hue, filled);
             rainbow_hue = (rainbow_hue + RAINBOW_HUE_STEP) % 360;
         }
 

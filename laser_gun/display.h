@@ -45,7 +45,8 @@ void set_charge_level(int chargeLevel, int maxCharge);
 // Rainbow battery animation: shift RAINBOW_HUE_STEP degrees every RAINBOW_FRAME_MS
 #define RAINBOW_FRAME_MS 50
 #define RAINBOW_HUE_STEP 10
-void draw_battery_rainbow(uint16_t hue_offset);
+#define BATTERY_FILL_W   110  // width of the inside of the battery, in pixels
+void draw_battery_rainbow(uint16_t hue_offset, uint8_t filled);
 
 // Text: scale 1 = 5x7 px per char, 2 = 10x14, 3 = 15x21, ... (each char advances 6*scale px)
 // smooth = 1 rounds off diagonal edges when scale >= 2

@@ -173,7 +173,7 @@ void draw_hud(void)
     draw_battery_outline();
     draw_string(TIMER_LABEL_X, TIMER_LABEL_Y, "TIME:", 1, COLOR_BLACK, BACKGROUND_COLOR, 0);
     uint8_t player_x = LCD_WIDTH - SCREEN_PAD - text_width(PLAYER_STR, PLAYER_LABEL_SCALE);
-    draw_string(player_x, PLAYER_LABEL_Y, PLAYER_STR, PLAYER_LABEL_SCALE, COLOR_BLACK, BACKGROUND_COLOR, 0);
+    draw_string(player_x, PLAYER_LABEL_Y, PLAYER_STR, PLAYER_LABEL_SCALE, PLAYER_COLOR, BACKGROUND_COLOR, 0);
 }
 
 // Replaces the screen with the end-of-game results:
@@ -298,12 +298,19 @@ static uint16_t hue_to_rgb565(uint16_t hue)
 
 // Fills the battery with a left-to-right rainbow shifted by hue_offset degrees.
 // Calling it repeatedly with an increasing offset makes the rainbow cycle.
+// Only the first `filled` of the BATTERY_FILL_W columns get the rainbow, the rest
+// are empty (white), so the battery can drain as the power-up runs out.
 // The whole fill area is streamed in ONE address window so a frame is quick.
-void draw_battery_rainbow(uint16_t hue_offset)
+void draw_battery_rainbow(uint16_t hue_offset, uint8_t filled)
 {
-    enum { FILL_W = 110, FILL_H = 38 };
+    enum { FILL_W = BATTERY_FILL_W, FILL_H = 38 };
     uint8_t col_hi[FILL_W], col_lo[FILL_W];
     for (int i = 0; i < FILL_W; i++) {
+        if (i >= filled) {
+            col_hi[i] = (COLOR_WHITE >> 8) & 0xFF;
+            col_lo[i] = COLOR_WHITE & 0xFF;
+            continue;
+        }
         // the full 360 deg spans the battery so the ends match while it scrolls
         uint16_t c = hue_to_rgb565((uint16_t)(hue_offset + i * 360 / FILL_W));
         col_hi[i] = (c >> 8) & 0xFF;

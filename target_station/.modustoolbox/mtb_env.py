@@ -12,9 +12,9 @@ SESSION_INFO = _json.loads(r'''{
   "board_target": "TARGET_APP_KIT_XMC47_RELAX_V1",
   "cy_tools_path": "/opt/Tools/ModusToolbox/tools_3.9",
   "modus_shell_path": "/opt/Tools/ModusToolbox/tools_3.9/modus-shell",
-  "tcp_port": 41533,
-  "ext_port": 40313,
-  "pid": 45741,
+  "tcp_port": 45131,
+  "ext_port": 45919,
+  "pid": 53365,
   "log_level": "info",
   "log_file": "/tmp/mtbai-logs/mtbai.log"
 }''')

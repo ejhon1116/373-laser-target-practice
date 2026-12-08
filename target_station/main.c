@@ -45,30 +45,85 @@
 #include "photots.h"
 #include "wireless_uart.h"
 
-#define GAME_LENGTH_MS      60000u
+#define GAME_LENGTH_S       15u    // game length in seconds; sent to the guns with every start
+#define GAME_LENGTH_MS      (GAME_LENGTH_S * 1000u)
 #define BTN_DEBOUNCE_MS     20u
+#define SCORE_RESEND_MS     250u   // re-send the scores this often during a game
+#define FINAL_RESEND_MS     200u   // spacing of the FINAL packets after the game
+#define FINAL_SEND_COUNT    10u    // how many FINAL packets to send (~2 s)
+#define START_SEND_COUNT    3u     // the start packet is sent this many times
+#define READY_START_DELAY_MS 1000u // after both players ready up, the countdown starts this much later
+#define END_SCREEN_MS       10000u // the end-of-game screen stays up this long, then the ready-up screen comes back
+
+// rainbow targets: spread evenly through the game (with 2: at 1/3 and 2/3 of the way)
+// how long one stays up is RAINBOW_TARGET_LIFETIME_MS in led.h
+#define RAINBOW_TARGETS_PER_GAME 2u
+#define RAINBOW_TARGET_POINTS    1u     // points for hitting a rainbow target
+#define POWERUP_SEND_COUNT       3u     // the power-up packet is sent this many times...
+#define POWERUP_RESEND_MS        100u   // ...this far apart
 
 // start button: P15.12 (CYBSP_USER_BTN2), active low.
 // returns true once per press, after the pin has been stably low for BTN_DEBOUNCE_MS.
-static bool start_button_pressed(uint32_t now)
+// sends one packet to the guns (format in wireless_uart.h); a and b are 0-99
+static void send_packet(uint8_t type, uint8_t a, uint8_t b)
 {
-    static bool stable_pressed = false;   // debounced state
-    static bool last_raw = false;         // last raw reading
-    static uint32_t last_change = 0;      // time raw reading last changed
+    if (a > SCORE_MAX_SENT) a = SCORE_MAX_SENT;
+    if (b > SCORE_MAX_SENT) b = SCORE_MAX_SENT;
+    wireless_uart_write(type);
+    wireless_uart_write(a + SCORE_OFFSET);
+    wireless_uart_write(b + SCORE_OFFSET);
+    wireless_uart_write(score_pkt_checksum(type, a, b));
+}
 
-    bool raw = (XMC_GPIO_GetInput(CYBSP_USER_BTN2_PORT, CYBSP_USER_BTN2_PIN) == 0u);
+// sends both full scores to the guns as one packet
+static void send_scores(uint8_t type, const uint8_t scores[2])
+{
+    send_packet(type, scores[0], scores[1]);
+}
 
-    if (raw != last_raw) {
-        last_raw = raw;
-        last_change = now;
+// adds points to a player's score, capped at what fits in a packet
+static void add_points(uint8_t scores[2], uint8_t player_idx, uint8_t points)
+{
+    uint32_t total = (uint32_t)scores[player_idx] + points;
+    scores[player_idx] = total > SCORE_MAX_SENT ? SCORE_MAX_SENT : (uint8_t)total;
+}
+
+typedef struct {
+    bool stable_pressed;   // debounced state
+    bool last_raw;         // last raw reading
+    uint32_t last_change;  // time raw reading last changed
+} button_t;
+
+// debounced button (active low); returns true once per press
+static bool button_pressed(button_t *b, XMC_GPIO_PORT_t *port, uint8_t pin, uint32_t now)
+{
+    bool raw = (XMC_GPIO_GetInput(port, pin) == 0u);
+
+    if (raw != b->last_raw) {
+        b->last_raw = raw;
+        b->last_change = now;
     }
 
-    if ((raw != stable_pressed) && ((now - last_change) >= BTN_DEBOUNCE_MS)) {
-        stable_pressed = raw;
-        return stable_pressed;  // report only the press edge
+    if ((raw != b->stable_pressed) && ((now - b->last_change) >= BTN_DEBOUNCE_MS)) {
+        b->stable_pressed = raw;
+        return b->stable_pressed;  // report only the press edge
     }
 
     return false;
+}
+
+// P15.12: starts the countdown (or restarts mid-game)
+static bool start_button_pressed(uint32_t now)
+{
+    static button_t b;
+    return button_pressed(&b, CYBSP_USER_BTN2_PORT, CYBSP_USER_BTN2_PIN, now);
+}
+
+// P15.13: opens the ready-up screen
+static bool ready_button_pressed(uint32_t now)
+{
+    static button_t b;
+    return button_pressed(&b, CYBSP_USER_BTN_PORT, CYBSP_USER_BTN_PIN, now);
 }
 
 int main(void)
@@ -87,26 +142,126 @@ int main(void)
     photots_init();
     wireless_uart_init(); // enables the UART interrupts; without this only the first byte ever goes out
 
-    // game starts when the start button is pressed
+    // the start button starts the countdown; the game starts when it's done
     uint32_t game_start = 0;
     bool game_running = false;
+    bool counting_down = false;
+    bool showing_end = false;       // end-of-game animation is on the LEDs
+    uint32_t end_start = 0;
+    uint32_t countdown_start = 0;   // (countdown timing and look: COUNTDOWN_* in led.h)
+    bool readying = false;          // ready-up screen is up
+    bool ready[2] = {false, false};
+    uint32_t both_ready_at = 0;
+
+    // the station is the source of truth for the score: scores[0] = P1, scores[1] = P2
+    uint8_t scores[2] = {0, 0};
+    uint32_t last_score_send = 0;
+    uint8_t finals_left = 0;       // FINAL packets still to send after a game
+    uint32_t last_final_send = 0;
+    uint8_t rainbows_spawned = 0;  // rainbow targets put up so far this game
+    uint8_t powerups_left[2] = {0, 0};      // power-up packets still to send, per player
+    uint32_t last_powerup_send[2] = {0, 0};
 
     for (;;) {
         uint32_t now = ms_ticks;
 
-        // start button only starts a new game while one isn't running
-        if (start_button_pressed(now) && !game_running) {
+        // start button: (re)starts the countdown. Pressed mid-game it ends that game
+        // right away (no final scores, it's a reset); the new game starts after the countdown.
+        if (start_button_pressed(now)) {
+            game_running = false;
+            showing_end = false;
+            readying = false;
+            counting_down = true;
+            countdown_start = now;
+            finals_left = 0;
+            powerups_left[0] = powerups_left[1] = 0;
+            led_countdown_begin();
+        }
+
+        // ready button: opens the ready-up screen (from anywhere; mid-game it's a reset).
+        // Pressed again while it's up, both players have to ready up again.
+        // It also comes back on its own once the end-of-game screen has been up for a while.
+        if (ready_button_pressed(now) || (showing_end && (now - end_start) >= END_SCREEN_MS)) {
+            game_running = false;
+            showing_end = false;
+            counting_down = false;
+            readying = true;
+            ready[0] = ready[1] = false;
+            finals_left = 0;
+            powerups_left[0] = powerups_left[1] = 0;
+            led_ready_begin();
+        }
+
+        bool start_now = false;
+
+        // ready-up: P1 shoots ring 7, P2 shoots ring 9 (only their own ring counts);
+        // the countdown starts READY_START_DELAY_MS after both are ready
+        if (readying) {
+            gun_t hits[NUM_PHOTOTS];
+            check_phototransistors(now, hits);
+            for (uint8_t p = 0; p < 2u; p++) {
+                uint8_t ring = p == 0u ? READY_P1_RING : READY_P2_RING;
+                gun_t gun = p == 0u ? GUN_1 : GUN_2;
+                if (!ready[p] && hits[ring] == gun) {
+                    ready[p] = true;
+                    led_ready_set(p + 1u, now);
+                    if (ready[0] && ready[1]) both_ready_at = now;
+                }
+            }
+            if (ready[0] && ready[1] && (now - both_ready_at) >= READY_START_DELAY_MS) {
+                readying = false;
+                counting_down = true;
+                countdown_start = now;
+                led_countdown_begin();
+            } else {
+                led_ready_update(now);
+            }
+        }
+
+        // countdown animation, then start the game
+        if (counting_down) {
+            if ((now - countdown_start) >= COUNTDOWN_TOTAL_MS) {
+                counting_down = false;
+                start_now = true;
+            } else {
+                led_countdown_update(now - countdown_start);
+            }
+        }
+
+        // start the game (when the countdown is done)
+        if (start_now) {
             game_start = now;
             game_running = true;
             led_start_game(game_start);
-            wireless_uart_write(0); // tell the guns the game started (starts their timers)
+            scores[0] = scores[1] = 0;
+            last_score_send = now;
+            rainbows_spawned = 0;
+            // tell the guns the game started and how long it is (resets them and starts their
+            // timers at the same length as ours); sent a few times in case one is lost, the
+            // guns ignore repeats that arrive right after
+            for (uint8_t i = 0; i < START_SEND_COUNT; i++) {
+                send_packet(PKT_START, GAME_LENGTH_S % 100u, GAME_LENGTH_S / 100u);
+            }
         }
 
         if (game_running) {
             if ((now - game_start) >= GAME_LENGTH_MS) {
                 game_running = false;
-                led_stop_game();
+                // ink battle on the LEDs instead of going dark
+                showing_end = true;
+                end_start = now;
+                led_end_begin(scores[0], scores[1]);
+                // start sending the final scores
+                finals_left = FINAL_SEND_COUNT;
+                last_final_send = now - FINAL_RESEND_MS;
             } else {
+                // time for the next rainbow target? (if no ring is free, try again next loop)
+                if (rainbows_spawned < RAINBOW_TARGETS_PER_GAME &&
+                    (now - game_start) >= (GAME_LENGTH_MS / (RAINBOW_TARGETS_PER_GAME + 1u)) * (rainbows_spawned + 1u) &&
+                    led_spawn_rainbow(now)) {
+                    rainbows_spawned++;
+                }
+
                 // hits array
                 gun_t hits[NUM_PHOTOTS];
                 
@@ -124,19 +279,51 @@ int main(void)
 
                     // if the target was active and was shot
                     for (uint8_t r = 0; r < NUM_RINGS; r++) {
-                        if (hits[r] != GUN_NONE && was_active[r] && led_target_hit(r, now)) {
-                            // TODO: increment score for hits[r] (GUN_1 or GUN_2), etc
-                            gun_t shot_by = hits[r];
-                            
-                            if(shot_by == GUN_1) {
-                                wireless_uart_write(1);
-                            } else if(shot_by == GUN_2) {
-                                wireless_uart_write(2);
+                        // check before led_target_hit, which clears the target
+                        bool rainbow = led_target_rainbow(r);
+                        uint8_t player = (hits[r] == GUN_1) ? 1u : 2u;
+                        if (hits[r] != GUN_NONE && was_active[r] && led_target_hit(r, player, now)) {
+                            uint8_t idx = player - 1u;
+
+                            add_points(scores, idx, rainbow ? RAINBOW_TARGET_POINTS : 1u);
+
+                            // rainbow target: give that player's gun the power-up
+                            if (rainbow) {
+                                powerups_left[idx] = POWERUP_SEND_COUNT;
+                                last_powerup_send[idx] = now - POWERUP_RESEND_MS;
                             }
+                            // send the new totals right away
+                            send_scores(PKT_SCORE, scores);
+                            last_score_send = now;
                         }
                     }
                 }
+
+                // re-send periodically so a gun that missed a packet catches up
+                if ((now - last_score_send) >= SCORE_RESEND_MS) {
+                    send_scores(PKT_SCORE, scores);
+                    last_score_send = now;
+                }
             }
+        }
+
+        // power-up packets (sent a few times in case one is lost)
+        for (uint8_t i = 0; i < 2u; i++) {
+            if (powerups_left[i] > 0 && (now - last_powerup_send[i]) >= POWERUP_RESEND_MS) {
+                send_packet(PKT_POWERUP, i + 1u, i + 1u);
+                last_powerup_send[i] = now;
+                powerups_left[i]--;
+            }
+        }
+
+        // after the game: send the final scores several times
+        if (finals_left > 0 && (now - last_final_send) >= FINAL_RESEND_MS) {
+            send_scores(PKT_FINAL, scores);
+            last_final_send = now;
+            finals_left--;
+        }
+        if (showing_end) {
+            led_end_update(now - end_start);
         }
         led_update(now);
     }
