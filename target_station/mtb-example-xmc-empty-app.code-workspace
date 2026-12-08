@@ -28,7 +28,8 @@
         "clangd.detectExtensionConflicts": false,
         "clangd.arguments": [
             "--compile-commands-dir=${workspaceFolder}/build"
-        ]
+        ],
+        "modusToolbox-ai.suppressStartupChecks": true
     },
     "extensions": {
         "recommendations": [ "marus25.cortex-debug", "infineonag.modustoolbox-for-vscode", "dan-c-underwood.arm" ]

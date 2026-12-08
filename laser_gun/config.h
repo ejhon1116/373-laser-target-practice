@@ -25,6 +25,9 @@ static const uint32_t GAME_LENGTH_MS = 60000;
 // Receiving this byte over the wireless UART turns on the power-up:
 // infinite ammo + rainbow battery. (100 is already used for "gun fired".)
 #define POWERUP_UART_BYTE   0xAA
+#define GAME_START_UART_BYTE 0 // starts the game and the timer countdown
+// A hit for this player arrives as the byte PLAYER_NUM (1 for player 1, 2 for player 2)
+#define OPPONENT_NUM (PLAYER_NUM == 1 ? 2 : 1) // a hit for the other player
 #define POWERUP_DURATION_MS 10000 // power-up lasts this long, then ammo goes back to normal
 
 // Shooting at the sky SKY_SHOTS_NEEDED times within SKY_SHOT_WINDOW_MS also starts the power-up.
@@ -34,7 +37,7 @@ static const float SKY_THRESHOLDS[6] = {0.0f, 0.0f, -100.0f, 0.8f, 0.0f, 0.0f};
 #define SKY_SHOTS_NEEDED   3
 #define SKY_SHOT_WINDOW_MS 1500
 
-static const uint8_t PLAYER_NUM = 2;
+static const uint8_t PLAYER_NUM = 1;
 static const char PLAYER_STR[3] = {'P', '0' + PLAYER_NUM, '\0'};
 static const uint32_t LASER_FREQ = PLAYER_NUM == 1 ? 1250 : 750;
 static const uint32_t LASER_PERIOD = 32000000UL / LASER_FREQ; // 32 MHz CCU4 clock

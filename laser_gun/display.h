@@ -85,4 +85,9 @@ void update_timer_display(uint32_t seconds_remaining);
 #define SCORE_FLASH_COLOR RGB565(0, 232, 0) // slightly darker than full green
 void update_score_display(uint32_t score, uint16_t color);
 
+// Screens
+#define GAME_OVER_WIN_COLOR SCORE_FLASH_COLOR
+void draw_hud(void);  // normal in-game screen (clears the display first)
+void draw_game_over(uint32_t my_score, uint32_t opp_score, uint32_t shots_fired);
+
 #endif

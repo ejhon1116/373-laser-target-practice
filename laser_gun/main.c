@@ -56,13 +56,17 @@ volatile uint32_t laser_pulse_start = 0;
 volatile uint32_t time_remaining = GAME_LENGTH_MS;
 volatile uint32_t seconds_remaining = GAME_LENGTH_MS / 1000; // snapshot taken in SysTick
 volatile bool timer_display_dirty = true;
+volatile bool game_started = false; // set when the start byte (0) arrives over wireless UART
 volatile uint32_t score = 0;
 volatile bool score_display_dirty = true;
+volatile uint32_t opponent_score = 0;    // hits the other gun got this game (for the game over screen)
+volatile uint32_t shots_fired = 0;       // shots taken during this game (for accuracy)
+bool game_over_shown = false;            // results screen is up; the normal HUD isn't drawn
 volatile bool score_flashing = false;    // score is green right after it goes up
 volatile uint32_t score_flash_start = 0;
 
-// PLACEHOLDER: call this when a hit is registered (e.g. from the target's
-// wireless message). Adds a point (capped at MAX_SCORE) and queues a redraw;
+// Called when a hit for this player arrives over wireless UART.
+// Adds a point (capped at MAX_SCORE) and queues a redraw;
 // the main loop does the actual drawing, so this is safe to call from an ISR.
 void increase_score(void)
 {
@@ -80,7 +84,8 @@ void SysTick_Handler(void)
 
     motor_tick(ms_ticks);
 
-    if(time_remaining > 0 && (--time_remaining) % 1000 == 0) {
+    // the countdown only runs once the game has started
+    if(game_started && time_remaining > 0 && (--time_remaining) % 1000 == 0) {
         // snapshot here: main may service the flag a few ms late, and reading
         // time_remaining then (e.g. 57999) would floor to the wrong second
         seconds_remaining = time_remaining / 1000;
@@ -111,6 +116,35 @@ static void start_powerup(void)
     }
 }
 
+// Starts a fresh game: score back to 00, timer back to full and counting down,
+// full ammo, and any running power-up ended.
+static void start_game(void)
+{
+    // coming from the results screen: put the normal screen back
+    if(game_over_shown) {
+        game_over_shown = false;
+        draw_hud();
+    }
+
+    opponent_score = 0;
+    shots_fired = 0;
+
+    score = 0;
+    score_flashing = false;
+    score_display_dirty = true;
+
+    seconds_remaining = GAME_LENGTH_MS / 1000;
+    time_remaining = GAME_LENGTH_MS;
+    timer_display_dirty = true;
+
+    infinite_ammo = false;
+    sky_shot_count = 0;
+    ammo_count = MAX_AMMO;
+    update_charge_display = true;
+
+    game_started = true; // set last so SysTick only counts down the fresh time
+}
+
 // Records a shot taken while pointing at the sky. If it's the 3rd one within
 // SKY_SHOT_WINDOW_MS, asks the main loop to start the power-up. Runs in the
 // trigger IRQ, so it only sets a flag; it uses the gyro reading from the main loop.
@@ -136,13 +170,15 @@ volatile uint32_t reload_start = 0;
 static void fire_shot(void)
 {
     laser_fire(LASER_PULSE_LENGTH, ms_ticks);
-    increase_score(); // TEMP: score on every shot to test the score display -- REMOVE
     motor_buzz(FIRE_BUZZ_STRENGTH, FIRE_BUZZ_MS, ms_ticks); // strong kick on fire
     wireless_uart_write(100);
     
     // note the start of the laser pulse (used for trigger cooldown)
     laser_pulse_start = ms_ticks;
     trigger_disabled = true;
+
+    // count shots taken during the game (for accuracy)
+    if(game_started && time_remaining > 0) shots_fired++;
 
     // 3 quick shots at the sky start the power-up (not counted while it's already on)
     if(pointing_at_sky && !infinite_ammo) record_sky_shot();
@@ -200,7 +236,7 @@ int main(void)
         // infinite_ammo = true;
         // update_charge_display = true;
 
-        if(timer_display_dirty) {
+        if(timer_display_dirty && !game_over_shown) {
             timer_display_dirty = false;
             update_timer_display(seconds_remaining);
         }
@@ -211,7 +247,7 @@ int main(void)
             score_display_dirty = true;
         }
 
-        if(score_display_dirty) {
+        if(score_display_dirty && !game_over_shown) {
             score_display_dirty = false;
             update_score_display(score, score_flashing ? SCORE_FLASH_COLOR : COLOR_BLACK);
         }
@@ -242,6 +278,23 @@ int main(void)
         while(wireless_uart_read(&rx_byte)) {
             // getting it again while active restarts the 10 s
             if(rx_byte == POWERUP_UART_BYTE) start_powerup();
+
+            // start byte: begins the first game, or a new one once time has run out
+            // (ignored while a game is in progress)
+            else if(rx_byte == GAME_START_UART_BYTE && (!game_started || time_remaining == 0)) start_game();
+
+            // a hit for this player: only counts while the game is running
+            else if(rx_byte == PLAYER_NUM && game_started && time_remaining > 0) increase_score();
+
+            // a hit for the other player: just count it for the results screen
+            else if(rx_byte == OPPONENT_NUM && game_started && time_remaining > 0) opponent_score++;
+        }
+
+        // time ran out: show the results screen (once per game)
+        if(game_started && time_remaining == 0 && !game_over_shown) {
+            game_over_shown = true;
+            infinite_ammo = false; // end any power-up so the rainbow stops
+            draw_game_over(score, opponent_score, shots_fired);
         }
 
         if(sky_powerup_requested) {
@@ -256,14 +309,14 @@ int main(void)
             update_charge_display = true;
         }
 
-        if(update_charge_display) {
+        if(update_charge_display && !game_over_shown) {
             update_charge_display = false;
             if(!infinite_ammo) set_charge_level(ammo_count, MAX_AMMO);
             else rainbow_last_frame = ms_ticks - RAINBOW_FRAME_MS; // draw the rainbow right away
         }
 
         // cycle the rainbow battery while the power-up is on
-        if(infinite_ammo && ms_ticks - rainbow_last_frame >= RAINBOW_FRAME_MS) {
+        if(infinite_ammo && !game_over_shown && ms_ticks - rainbow_last_frame >= RAINBOW_FRAME_MS) {
             rainbow_last_frame = ms_ticks;
             draw_battery_rainbow(rainbow_hue);
             rainbow_hue = (rainbow_hue + RAINBOW_HUE_STEP) % 360;

@@ -161,11 +161,49 @@ void init_lcd() {
     send_lcd_command(dispon, NULL, 0);
 
     //turn all the pixels white
+    draw_hud();
+}
+
+// Clears the screen and draws the parts of the in-game screen that don't change:
+// battery outline, "TIME:" label and player label. The timer number, score and
+// battery fill are drawn separately by their update functions.
+void draw_hud(void)
+{
     set_lcd_color(BACKGROUND_COLOR);
     draw_battery_outline();
     draw_string(TIMER_LABEL_X, TIMER_LABEL_Y, "TIME:", 1, COLOR_BLACK, BACKGROUND_COLOR, 0);
     uint8_t player_x = LCD_WIDTH - SCREEN_PAD - text_width(PLAYER_STR, PLAYER_LABEL_SCALE);
     draw_string(player_x, PLAYER_LABEL_Y, PLAYER_STR, PLAYER_LABEL_SCALE, COLOR_BLACK, BACKGROUND_COLOR, 0);
+}
+
+// Replaces the screen with the end-of-game results:
+//   GAME OVER / YOU WON! (or YOU LOST, TIE GAME) / your score / opponent's score / accuracy
+// Accuracy = hits / shots fired; shows "--" if no shots were fired.
+void draw_game_over(uint32_t my_score, uint32_t opp_score, uint32_t shots_fired)
+{
+    set_lcd_color(BACKGROUND_COLOR);
+
+    draw_string_centered(3, "GAME OVER", 2, COLOR_BLACK, BACKGROUND_COLOR, 0);
+
+    if (my_score > opp_score)      draw_string_centered(21, "YOU WON!", 2, GAME_OVER_WIN_COLOR, BACKGROUND_COLOR, 0);
+    else if (my_score < opp_score) draw_string_centered(21, "YOU LOST", 2, COLOR_RED, BACKGROUND_COLOR, 0);
+    else                           draw_string_centered(21, "TIE GAME", 2, COLOR_BLACK, BACKGROUND_COLOR, 0);
+
+    char line[24];
+    snprintf(line, sizeof(line), "YOUR SCORE: %02lu", (unsigned long)my_score);
+    draw_string_centered(42, line, 1, COLOR_BLACK, BACKGROUND_COLOR, 0);
+
+    snprintf(line, sizeof(line), "OPPONENT:   %02lu", (unsigned long)opp_score);
+    draw_string_centered(54, line, 1, COLOR_BLACK, BACKGROUND_COLOR, 0);
+
+    if (shots_fired == 0) {
+        snprintf(line, sizeof(line), "ACCURACY:   --");
+    } else {
+        uint32_t acc = (my_score * 100 + shots_fired / 2) / shots_fired; // rounded percent
+        if (acc > 100) acc = 100;
+        snprintf(line, sizeof(line), "ACCURACY: %3lu%%", (unsigned long)acc);
+    }
+    draw_string_centered(66, line, 1, COLOR_BLACK, BACKGROUND_COLOR, 0);
 }
 
 //Helper function that sends to the LCD the bounding box
