@@ -181,20 +181,19 @@
                         <Param id="waveform_selection" value="XMC_DAC_CH_MODE_SINGLE"/>
                     </Parameters>
                 </Personality>
-                <Personality template="xmc_gpdma_channel" version="2.0" instance="Nwn29u9lHrA">
-                    <Block location="gpdma[0].ch[2]" locked="true">
+                <Personality template="xmc_gpdma_channel" version="2.0" instance="WwypCskJ6ho">
+                    <Block location="gpdma[0].ch[0]" locked="true">
                         <Aliases>
                             <Alias value="AUDIO_DMA"/>
                         </Aliases>
                     </Block>
                     <Parameters>
-                        <Param id="block_size" value="1"/>
                         <Param id="destination_address" value="0x48018014"/>
                         <Param id="destination_address_counter" value="XMC_DMA_CH_ADDRESS_COUNT_MODE_NO_CHANGE"/>
                         <Param id="destination_burst_width" value="XMC_DMA_CH_BURST_LENGTH_1"/>
                         <Param id="destination_handshaking" value="XMC_DMA_CH_DST_HANDSHAKING_HARDWARE"/>
                         <Param id="destination_transfer_width" value="XMC_DMA_CH_TRANSFER_WIDTH_32"/>
-                        <Param id="dma_channel_event_handler" value="gpdma_0_ch_2_EventHandler"/>
+                        <Param id="dma_channel_event_handler" value="AUDIO_DMA_EventHandler"/>
                         <Param id="enable_block_transfer_complete_event" value="false"/>
                         <Param id="enable_destination_scatter" value="false"/>
                         <Param id="enable_destination_transaction_complete_event" value="false"/>
@@ -202,13 +201,10 @@
                         <Param id="enable_error_event" value="false"/>
                         <Param id="enable_source_gather" value="false"/>
                         <Param id="in_flash" value="true"/>
+                        <Param id="linked_list_pointer" value="0x00000000"/>
                         <Param id="priority" value="XMC_DMA_CH_PRIORITY_0"/>
-                        <Param id="source_address" value="0x00000000"/>
-                        <Param id="source_address_counter" value="XMC_DMA_CH_ADDRESS_COUNT_MODE_INCREMENT"/>
-                        <Param id="source_burst_width" value="XMC_DMA_CH_BURST_LENGTH_1"/>
-                        <Param id="source_transfer_width" value="XMC_DMA_CH_TRANSFER_WIDTH_32"/>
                         <Param id="transfer_flow" value="XMC_DMA_CH_TRANSFER_FLOW_M2P_DMA"/>
-                        <Param id="transfer_type" value="XMC_DMA_CH_TRANSFER_TYPE_SINGLE_BLOCK"/>
+                        <Param id="transfer_type" value="XMC_DMA_CH_TRANSFER_TYPE_MULTI_BLOCK_SRCADR_LINKED_DSTADR_CONTIGUOUS"/>
                     </Parameters>
                 </Personality>
                 <Personality template="xmc_pin" version="1.0" instance="El9UPua6jJU">
@@ -524,7 +520,7 @@
             <Netlist>
                 <Net>
                     <Port name="dac[0].ch[0].sr[0]"/>
-                    <Port name="gpdma[0].ch[2].dest_per[0]"/>
+                    <Port name="gpdma[0].ch[0].dest_per[0]"/>
                 </Net>
                 <Net>
                     <Port name="ioss[0].port[1].pin[4].digital_in[0]"/>

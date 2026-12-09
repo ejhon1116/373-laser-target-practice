@@ -38,6 +38,7 @@
 *****************************************************************************/
 
 #include <stdbool.h>
+#include "audio_data.h"
 #include "cybsp.h"
 #include "cy_utils.h"
 #include "systick.h"
@@ -46,9 +47,8 @@
 #include "wireless_uart.h"
 #include "audio.h"
 
-#define GAME_LENGTH_S       15u    // game length in seconds; sent to the guns with every start
+#define GAME_LENGTH_S       5u    // game length in seconds; sent to the guns with every start
 #define GAME_LENGTH_MS      (GAME_LENGTH_S * 1000u)
-#define END_BELLS           3u      // bells rung at the end of the game
 #define BTN_DEBOUNCE_MS     20u
 #define SCORE_RESEND_MS     250u   // re-send the scores this often during a game
 #define FINAL_RESEND_MS     200u   // spacing of the FINAL packets (sent once the winner is revealed, END_REVEAL_MS)
@@ -152,11 +152,12 @@ int main(void)
     uint8_t countdown_sounds = 0;   // countdown number sounds played so far
     bool showing_end = false;       // end-of-game animation is on the LEDs
     uint32_t end_start = 0;
-    uint8_t end_bells = 0;          // bells rung at the end of the game
-    uint32_t countdown_start = 0;   // (countdown timing and look: COUNTDOWN_* in led.h)
+    bool end_announced = false;     // "red team wins"/"blue team wins"/"draw" played for this game
+    uint32_t countdown_start = 0;   // (countdown timing a || hits[ring] != GUN_NONEnd look: COUNTDOWN_* in led.h)
     bool readying = false;          // ready-up screen is up
     bool ready[2] = {false, false};
     uint32_t both_ready_at = 0;
+    bool ready_announce[2] = {false, false};   // "red team ready"/"blue team ready" still to play
 
     // the station is the source of truth for the score: scores[0] = P1, scores[1] = P2
     uint8_t scores[2] = {0, 0};
@@ -176,6 +177,7 @@ int main(void)
             game_running = false;
             showing_end = false;
             readying = false;
+            ready_announce[0] = ready_announce[1] = false;
             counting_down = true;
             countdown_start = now;
             countdown_sounds = 0;
@@ -193,6 +195,7 @@ int main(void)
             counting_down = false;
             readying = true;
             ready[0] = ready[1] = false;
+            ready_announce[0] = ready_announce[1] = false;
             finals_left = 0;
             powerups_left[0] = powerups_left[1] = 0;
             led_ready_begin();
@@ -200,7 +203,7 @@ int main(void)
 
         bool start_now = false;
 
-        // ready-up: P1 shoots ring 7, P2 shoots ring 9 (only their own ring counts);
+        // ready-up: P1 shoots ring 9, P2 shoots ring 7 (only their own ring counts);
         // the countdown starts READY_START_DELAY_MS after both are ready
         if (readying) {
             gun_t hits[NUM_PHOTOTS];
@@ -208,14 +211,24 @@ int main(void)
             for (uint8_t p = 0; p < 2u; p++) {
                 uint8_t ring = p == 0u ? READY_P1_RING : READY_P2_RING;
                 gun_t gun = p == 0u ? GUN_1 : GUN_2;
-                if (!ready[p] && hits[ring] == gun) {
+                if (!ready[p] && (hits[ring] == gun)) {   // TESTING: any gun readies either ring; undo: "hits[ring] == gun"
                     ready[p] = true;
                     led_ready_set(p + 1u, now);
-                    audio_play(SOUND_READY);
+                    ready_announce[p] = true;
                     if (ready[0] && ready[1]) both_ready_at = now;
                 }
             }
-            if (ready[0] && ready[1] && (now - both_ready_at) >= READY_START_DELAY_MS) {
+            // "red team ready"/"blue team ready", one at a time in the order they readied up
+            for (uint8_t p = 0; p < 2u; p++) {
+                if (ready_announce[p] && !audio_is_playing()) {
+                    const sound_t seq[2] = {p == 0 ? SOUND_TEAMRED : SOUND_TEAMBLUE, SOUND_READY};
+                    audio_play_sequence(seq, 2);
+                    ready_announce[p] = false;
+                }
+            }
+            // the countdown waits for the announcements so its "3" doesn't cut them off
+            if (ready[0] && ready[1] && (now - both_ready_at) >= READY_START_DELAY_MS &&
+                !ready_announce[0] && !ready_announce[1] && !audio_is_playing()) {
                 readying = false;
                 counting_down = true;
                 countdown_start = now;
@@ -264,8 +277,9 @@ int main(void)
                 // ink battle on the LEDs instead of going dark
                 showing_end = true;
                 end_start = now;
-                end_bells = 0;
                 led_end_begin(scores[0], scores[1]);
+                // the winner is announced once the LEDs show it (END_WIN_MS, below)
+                end_announced = false;
                 // send the final scores once the winner is revealed on the LEDs
                 // (that brings up the results screen on the guns)
                 finals_left = FINAL_SEND_COUNT;
@@ -341,10 +355,18 @@ int main(void)
         }
         if (showing_end) {
             led_end_update(now - end_start);
-            // ring the bell 3 times back to back
-            if (end_bells < END_BELLS && !audio_is_playing()) {
-                audio_play(SOUND_BELL);
-                end_bells++;
+            // once the winner's color fills the board: "red team wins" / "blue team wins" / "draw"
+            if (!end_announced && (now - end_start) >= END_WIN_MS) {
+                if (scores[0] > scores[1]) {
+                    const sound_t seq[2] = {SOUND_TEAMRED, SOUND_WIN};     // player 1 = red
+                    audio_play_sequence(seq, 2u);
+                } else if (scores[1] > scores[0]) {
+                    const sound_t seq[2] = {SOUND_TEAMBLUE, SOUND_WIN};    // player 2 = blue
+                    audio_play_sequence(seq, 2u);
+                } else {
+                    audio_play(SOUND_DRAW);
+                }
+                end_announced = true;
             }
         }
         led_update(now);

@@ -51,15 +51,17 @@ void led_init();
 // when the winner is revealed (the breakthrough starts); the station sends the
 // final scores then, which is what brings up the results screen on the guns
 #define END_REVEAL_MS  (END_RUSH_MS + END_TUG_MS + END_HOLD_MS)
+// when the breakthrough is done and the winner's color (purple for a tie) fills the board
+#define END_WIN_MS     (END_REVEAL_MS + END_PUSH_MS)
 void led_end_begin(uint8_t p1_score, uint8_t p2_score);
 // call every loop with ms since the game ended
 void led_end_update(uint32_t elapsed_ms);
 
-// Ready-up screen: ring 7 (red, P1) and ring 9 (blue, P2) are the only targets.
+// Ready-up screen: ring 9 (red, P1) and ring 7 (blue, P2) are the only targets.
 // Hitting your ring spreads your color over the 3x3 area around it; where the two
 // areas overlap (the middle column) turns purple once both players are ready.
-#define READY_P1_RING        6u     // ring 7 (ring number - 1)
-#define READY_P2_RING        8u     // ring 9
+#define READY_P1_RING        8u     // ring 9 (ring number - 1)
+#define READY_P2_RING        6u     // ring 7
 #define READY_SPREAD_MS      180u   // the color reaches each next ring out this much later
 #define READY_FILL_MS        220u   // how long one ring takes to fill
 void led_ready_begin(void);

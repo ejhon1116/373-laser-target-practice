@@ -792,7 +792,8 @@ bool led_target_hit(uint8_t ring, uint8_t player, uint32_t now_ms) {
     if (!led_target_active(ring)) {
         return false;
     }
-    audio_play(SOUND_TARGET_HIT);
+    
+    audio_play(SOUND_HIT_TARGET);
 
     // rainbow targets are extras, so they aren't replaced
     bool replace = !targets[ring].rainbow;
