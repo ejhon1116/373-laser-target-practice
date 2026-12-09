@@ -128,6 +128,89 @@
                         <Alias value="CYBSP_ETH_CRS"/>
                     </Aliases>
                 </Block>
+                <Personality template="xmc_dac" version="1.0" instance="6HDHlDuq3_A">
+                    <Block location="dac[0]" locked="true"/>
+                    <Parameters>
+                        <Param id="dac_coupled_global_check" value="false"/>
+                    </Parameters>
+                </Personality>
+                <Personality template="xmc_dac-ch" version="1.0" instance="44uSkzQw_HM">
+                    <Block location="dac[0].ch[0]" locked="true">
+                        <Aliases>
+                            <Alias value="AUDIO_DAC"/>
+                        </Aliases>
+                    </Block>
+                    <Parameters>
+                        <Param id="add_offset_check" value="false"/>
+                        <Param id="amplitude_noise_selection" value="6"/>
+                        <Param id="clock_selection_pattern" value="0"/>
+                        <Param id="clock_selection_single_selection" value="0"/>
+                        <Param id="dac_start_after_init" value="true"/>
+                        <Param id="desired_frequency_expert_range" value="8000"/>
+                        <Param id="desired_frequency_ramp_range" value="2000"/>
+                        <Param id="desired_frequency_range" value="2000"/>
+                        <Param id="desired_offset_expert_range" value="0.0"/>
+                        <Param id="desired_offset_range" value="1.400"/>
+                        <Param id="desired_period_noise_range" value="500.00"/>
+                        <Param id="desired_start_value_ramp_range" value="0.30"/>
+                        <Param id="desired_stop_value_ramp_range" value="2.20"/>
+                        <Param id="enable_service_request_check" value="true"/>
+                        <Param id="enable_sign_output_check" value="false"/>
+                        <Param id="external_trigger_frequency_ramp_range" value="20000"/>
+                        <Param id="inFlash" value="true"/>
+                        <Param id="inFlashPattern" value="true"/>
+                        <Param id="invert_output_check" value="false"/>
+                        <Param id="pattern_0_range" value="0"/>
+                        <Param id="pattern_1_range" value="0"/>
+                        <Param id="pattern_2_range" value="0"/>
+                        <Param id="pattern_3_range" value="0"/>
+                        <Param id="pattern_4_range" value="0"/>
+                        <Param id="pattern_5_range" value="0"/>
+                        <Param id="pattern_6_range" value="0"/>
+                        <Param id="pattern_7_range" value="0"/>
+                        <Param id="pattern_8_range" value="0"/>
+                        <Param id="pattern_selection" value="Sine"/>
+                        <Param id="shift_value_in_bits_expert_range" value="0"/>
+                        <Param id="shiftbits_single_value_expert_check" value="false"/>
+                        <Param id="sign_selection" value="1"/>
+                        <Param id="start_mode_selection" value="0"/>
+                        <Param id="sync_with_clock_check" value="true"/>
+                        <Param id="use_average_offset_noise_check" value="false"/>
+                        <Param id="use_external_clock_noise_check" value="false"/>
+                        <Param id="use_external_clock_ramp_check" value="false"/>
+                        <Param id="waveform_selection" value="XMC_DAC_CH_MODE_SINGLE"/>
+                    </Parameters>
+                </Personality>
+                <Personality template="xmc_gpdma_channel" version="2.0" instance="Nwn29u9lHrA">
+                    <Block location="gpdma[0].ch[2]" locked="true">
+                        <Aliases>
+                            <Alias value="AUDIO_DMA"/>
+                        </Aliases>
+                    </Block>
+                    <Parameters>
+                        <Param id="block_size" value="1"/>
+                        <Param id="destination_address" value="0x48018014"/>
+                        <Param id="destination_address_counter" value="XMC_DMA_CH_ADDRESS_COUNT_MODE_NO_CHANGE"/>
+                        <Param id="destination_burst_width" value="XMC_DMA_CH_BURST_LENGTH_1"/>
+                        <Param id="destination_handshaking" value="XMC_DMA_CH_DST_HANDSHAKING_HARDWARE"/>
+                        <Param id="destination_transfer_width" value="XMC_DMA_CH_TRANSFER_WIDTH_32"/>
+                        <Param id="dma_channel_event_handler" value="gpdma_0_ch_2_EventHandler"/>
+                        <Param id="enable_block_transfer_complete_event" value="false"/>
+                        <Param id="enable_destination_scatter" value="false"/>
+                        <Param id="enable_destination_transaction_complete_event" value="false"/>
+                        <Param id="enable_dma_transfer_complete_event" value="false"/>
+                        <Param id="enable_error_event" value="false"/>
+                        <Param id="enable_source_gather" value="false"/>
+                        <Param id="in_flash" value="true"/>
+                        <Param id="priority" value="XMC_DMA_CH_PRIORITY_0"/>
+                        <Param id="source_address" value="0x00000000"/>
+                        <Param id="source_address_counter" value="XMC_DMA_CH_ADDRESS_COUNT_MODE_INCREMENT"/>
+                        <Param id="source_burst_width" value="XMC_DMA_CH_BURST_LENGTH_1"/>
+                        <Param id="source_transfer_width" value="XMC_DMA_CH_TRANSFER_WIDTH_32"/>
+                        <Param id="transfer_flow" value="XMC_DMA_CH_TRANSFER_FLOW_M2P_DMA"/>
+                        <Param id="transfer_type" value="XMC_DMA_CH_TRANSFER_TYPE_SINGLE_BLOCK"/>
+                    </Parameters>
+                </Personality>
                 <Personality template="xmc_pin" version="1.0" instance="El9UPua6jJU">
                     <Block location="ioss[0].port[1].pin[4]" locked="true">
                         <Aliases>
@@ -439,6 +522,10 @@
                 </Personality>
             </BlockConfig>
             <Netlist>
+                <Net>
+                    <Port name="dac[0].ch[0].sr[0]"/>
+                    <Port name="gpdma[0].ch[2].dest_per[0]"/>
+                </Net>
                 <Net>
                     <Port name="ioss[0].port[1].pin[4].digital_in[0]"/>
                     <Port name="usic[0].ch[0].dx0[0]"/>
