@@ -49,7 +49,7 @@
 #define GAME_LENGTH_MS      (GAME_LENGTH_S * 1000u)
 #define BTN_DEBOUNCE_MS     20u
 #define SCORE_RESEND_MS     250u   // re-send the scores this often during a game
-#define FINAL_RESEND_MS     200u   // spacing of the FINAL packets after the game
+#define FINAL_RESEND_MS     200u   // spacing of the FINAL packets (sent once the winner is revealed, END_REVEAL_MS)
 #define FINAL_SEND_COUNT    10u    // how many FINAL packets to send (~2 s)
 #define START_SEND_COUNT    3u     // the start packet is sent this many times
 #define READY_START_DELAY_MS 1000u // after both players ready up, the countdown starts this much later
@@ -251,7 +251,8 @@ int main(void)
                 showing_end = true;
                 end_start = now;
                 led_end_begin(scores[0], scores[1]);
-                // start sending the final scores
+                // send the final scores once the winner is revealed on the LEDs
+                // (that brings up the results screen on the guns)
                 finals_left = FINAL_SEND_COUNT;
                 last_final_send = now - FINAL_RESEND_MS;
             } else {
@@ -316,8 +317,9 @@ int main(void)
             }
         }
 
-        // after the game: send the final scores several times
-        if (finals_left > 0 && (now - last_final_send) >= FINAL_RESEND_MS) {
+        // after the game, once the winner is revealed: send the final scores several times
+        if (finals_left > 0 && (now - end_start) >= END_REVEAL_MS &&
+            (now - last_final_send) >= FINAL_RESEND_MS) {
             send_scores(PKT_FINAL, scores);
             last_final_send = now;
             finals_left--;

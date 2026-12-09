@@ -32,6 +32,9 @@ static const led_color_t TARGET_COLOR = { 0, 255, 0 };   // green
 static const led_color_t P1_COLOR = { 255, 0, 0 };       // red
 static const led_color_t P2_COLOR = { 0, 0, 255 };       // blue
 
+// both players together: ready-up overlap, and a tie at the end of the game
+static const led_color_t PURPLE = { 170, 0, 255 };
+
 static uint8_t           ws_buf[WS_NUM_BYTES];      // contains the values of each LED, in numbers 
 static uint16_t          ws_cr[WS_MAX_PERIODS];     // contains the corresponding compare values for each bit in ws_buf
 static volatile uint32_t ws_len;
@@ -497,7 +500,7 @@ void led_countdown_update(uint32_t elapsed_ms) {
 // The board is treated as one picture: every LED has an (x, y) position (x = column
 // 0-4, y = row 0-2, each LED sits ~0.35 from its ring's center). Red ink floods in
 // from the left, blue from the right, they fight over a wobbly foamy front line, and
-// the winner takes the whole board (a tie settles on an exact half/half split).
+// the winner takes the whole board (a tie turns the whole board purple).
 // ---------------------------------------------------------------------------
 #define END_RING_RADIUS 0.35f
 #define END_PI          3.14159265f
@@ -564,7 +567,7 @@ static void end_frame(uint32_t t) {
         float cx = (float)ring_col(r), cy = (float)ring_row(r);
         for (uint8_t i = 0; i < NUM_LED_IN_RING; i++) {
             // (the tiny nudge splits LEDs sitting exactly on a column's center line:
-            //  top one counts as left/red, bottom one as right/blue, for an exact half/half tie)
+            //  top one counts as left/red, bottom one as right/blue)
             float x = cx + END_RING_RADIUS * LED_SIN[i] - 0.001f * LED_COS[i];
             float y = cy - END_RING_RADIUS * LED_COS[i];
             uint32_t led = (uint32_t)r * NUM_LED_IN_RING + i;
@@ -600,7 +603,8 @@ static void end_frame(uint32_t t) {
                     front_r = front_b = CENTER + shake;
                     wob_amp = 0.12f;
                 } else {
-                    // BREAKTHROUGH: the winner sweeps the board (tie: stays in the middle)
+                    // BREAKTHROUGH: the winner sweeps the board (tie: the line stays in the
+                    // middle and purple spreads out from it, below)
                     float p = ease_in_out((tf - t_push) / T_PUSH);
                     front_r = front_b = CENTER + (final_front - CENTER) * p;
                     wob_amp = 0.12f * (1.0f - p);
@@ -623,6 +627,15 @@ static void end_frame(uint32_t t) {
                     px = dimf(P2_COLOR, (x - fb) < 0.22f ? 1.0f : ripple_b);
                 }
 
+                // TIE: the two colors mix into purple, spreading out from the line to the edges
+                if (end_p1 == end_p2 && tf >= t_push) {
+                    float reach = ease_in_out((tf - t_push) / T_PUSH) * 2.8f;
+                    float from_line = x > CENTER ? x - CENTER : CENTER - x;
+                    if (from_line < reach) {
+                        px = dimf(PURPLE, (reach - from_line) < 0.22f ? 1.0f : 0.5f * (ripple_r + ripple_b));
+                    }
+                }
+
                 // INK SPLATS: the side that's pushing throws blobs just past its front
                 // (each blob lands for ~120 ms; the harder the push, the more blobs)
                 float strength = clampf(push < 0.0f ? -push : push, 0.0f, 1.0f);
@@ -634,15 +647,10 @@ static void end_frame(uint32_t t) {
                     }
                 }
             } else {
-                // VICTORY: the board breathes in the winner's color
+                // VICTORY: the board breathes in the winner's color (purple for a tie)
                 float q = tf - t_win;
-                bool tie = (end_p1 == end_p2);
-                bool red_side = tie ? (x < CENTER) : (end_p1 > end_p2);
-                led_color_t c = red_side ? P1_COLOR : P2_COLOR;
-
-                // tie: the halves breathe out of step; win: the whole board breathes together
-                float phase = (tie && !red_side) ? END_PI : 0.0f;
-                float breathe = 0.72f + 0.28f * fsin(q * 0.0042f + phase);
+                led_color_t c = (end_p1 == end_p2) ? PURPLE : (end_p1 > end_p2 ? P1_COLOR : P2_COLOR);
+                float breathe = 0.72f + 0.28f * fsin(q * 0.0042f);
                 // slow shimmer rolling outward from the center
                 float dx = x - CENTER, dy = y - 1.0f;
                 float dist = dx * dx + dy * dy;
@@ -676,7 +684,6 @@ void led_end_update(uint32_t elapsed_ms) {
 // ---------------------------------------------------------------------------
 // Ready-up screen
 // ---------------------------------------------------------------------------
-static const led_color_t READY_PURPLE = { 170, 0, 255 };
 static bool ready_on[2];
 static uint32_t ready_ms[2];       // when each player got ready
 static uint32_t ready_last_drawn;
@@ -734,7 +741,7 @@ void led_ready_update(uint32_t now_ms) {
         for (uint8_t i = 0; i < NUM_LED_IN_RING; i++) {
             bool has_r = i < red, has_b = i < blue;
             led_color_t px = {0, 0, 0};
-            if (has_r && has_b)  px = dimf(READY_PURPLE, level);
+            if (has_r && has_b)  px = dimf(PURPLE, level);
             else if (has_r)      px = dimf(P1_COLOR, level);
             else if (has_b)      px = dimf(P2_COLOR, level);
             else if (r == READY_P1_RING && !ready_on[0]) px = dimf(P1_COLOR, waiting);
@@ -763,15 +770,6 @@ void led_start_game(uint32_t now_ms) {
     // spawn five different rings
     for (uint32_t i = 0; i < NUM_START_RINGS; i++) {
         spawn_target(now_ms, false);
-    }
-}
-
-// turn off all of the targets
-void led_stop_game() {
-    for (uint8_t r = 0; r < NUM_RINGS; r++) {
-        if (targets[r].active || targets[r].hit_flash) {
-            clear_target(r);
-        }
     }
 }
 

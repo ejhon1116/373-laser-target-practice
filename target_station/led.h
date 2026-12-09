@@ -29,9 +29,6 @@ void led_init();
 // start the game
  void led_start_game(uint32_t now_ms);
 
-// end the game
-void led_stop_game();
-
 // start countdown shown before each game (rings are numbered 1-15 in wiring order):
 //     top:    11 12 13 14 15
 //     middle: 10  9  8  7  6
@@ -45,12 +42,15 @@ void led_stop_game();
 #define COUNTDOWN_TOTAL_MS  (COUNTDOWN_STEPS * COUNTDOWN_STEP_MS)
 
 // end of game "ink battle": P1 red floods in from the left, P2 blue from the right,
-// they fight over the board and the winner takes all of it (tie: half and half).
+// they fight over the board and the winner takes all of it (tie: the board turns purple).
 // Then it stays up (breathing) until the station moves on (END_SCREEN_MS in main.c).
 #define END_RUSH_MS    1000u   // both colors flood in and crash in the middle
 #define END_TUG_MS     3000u   // tug of war around the middle (doesn't give away the winner)
 #define END_HOLD_MS    1000u   // standoff: the line trembles in the middle
 #define END_PUSH_MS    1200u   // the winner breaks through and sweeps the board
+// when the winner is revealed (the breakthrough starts); the station sends the
+// final scores then, which is what brings up the results screen on the guns
+#define END_REVEAL_MS  (END_RUSH_MS + END_TUG_MS + END_HOLD_MS)
 void led_end_begin(uint8_t p1_score, uint8_t p2_score);
 // call every loop with ms since the game ended
 void led_end_update(uint32_t elapsed_ms);
