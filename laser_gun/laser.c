@@ -29,11 +29,6 @@ void laser_fire(uint32_t duration_ms, uint32_t now_ms)
     XMC_CCU4_SLICE_StartTimer(LASER_PWM_CCU_HW);
 }
 
-bool laser_is_on(void)
-{
-    return laser_on;
-}
-
 void laser_tick(uint32_t now_ms)
 {
     if (laser_on && (int32_t)(now_ms - pulse_end_ms) > 0) {

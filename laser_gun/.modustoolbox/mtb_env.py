@@ -12,9 +12,9 @@ SESSION_INFO = _json.loads(r'''{
   "board_target": "TARGET_APP_KIT_XMC14_2GO",
   "cy_tools_path": "/opt/Tools/ModusToolbox/tools_3.9",
   "modus_shell_path": "/opt/Tools/ModusToolbox/tools_3.9/modus-shell",
-  "tcp_port": 38149,
-  "ext_port": 46103,
-  "pid": 60663,
+  "tcp_port": 43613,
+  "ext_port": 46291,
+  "pid": 14164,
   "log_level": "info",
   "log_file": "/tmp/mtbai-logs/mtbai.log"
 }''')

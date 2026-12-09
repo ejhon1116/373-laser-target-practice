@@ -19,11 +19,9 @@
 #define COLOR_RED     RGB565(255, 0, 0)
 #define COLOR_GREEN   RGB565(0, 255, 0)
 #define COLOR_BLUE    RGB565(0, 0, 255)
-#define COLOR_YELLOW  RGB565(255, 255, 0)
 #define COLOR_ORANGE  RGB565(255, 179, 0)
 #define BACKGROUND_COLOR COLOR_WHITE
 
-#define CHARGE_LEVELS 10
 
 // Space kept between the bottom-corner items and the screen edges
 #define SCREEN_PAD        3

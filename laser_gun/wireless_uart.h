@@ -28,8 +28,7 @@ bool wireless_uart_write(uint8_t byte);
 // packet after the game ends.
 //
 // Every byte after the type is kept in SCORE_OFFSET..SCORE_OFFSET+99, so it can
-// never be mistaken for a single-byte command (power-up = 0xAA)
-// or a packet type if the type byte is lost.
+// never be mistaken for a packet type if the type byte is lost.
 // ---------------------------------------------------------------------------
 #define PKT_SCORE        0xF0  // scores while the game is running
 #define PKT_FINAL        0xF1  // final scores, sent after the game ends

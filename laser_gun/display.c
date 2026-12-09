@@ -171,7 +171,6 @@ void draw_hud(void)
 {
     set_lcd_color(BACKGROUND_COLOR);
     draw_battery_outline();
-    draw_string(TIMER_LABEL_X, TIMER_LABEL_Y, "TIME:", 1, COLOR_BLACK, BACKGROUND_COLOR, 0);
     uint8_t player_x = LCD_WIDTH - SCREEN_PAD - text_width(PLAYER_STR, PLAYER_LABEL_SCALE);
     draw_string(player_x, PLAYER_LABEL_Y, PLAYER_STR, PLAYER_LABEL_SCALE, PLAYER_COLOR, BACKGROUND_COLOR, 0);
 }
@@ -258,27 +257,25 @@ void draw_battery_outline(){
 }
 
 
+// Fills the battery to chargeLevel / maxCharge. Each unit of charge gets its own step
+// (BATTERY_FILL_W / maxCharge pixels), so with ammo it drops on every shot.
+// Green above 60%, orange above 30%, red below that.
 void set_charge_level(int chargeLevel, int maxCharge){
-    chargeLevel = round(((double)(chargeLevel) / maxCharge) * CHARGE_LEVELS);
+    if (maxCharge <= 0) return;
+    if (chargeLevel < 0) chargeLevel = 0;
+    if (chargeLevel > maxCharge) chargeLevel = maxCharge;
 
-    if(chargeLevel == maxCharge){
-        fill_rect(BATTERY_X + 3, BATTERY_Y + 3, 110, 38, COLOR_GREEN);
-    }else if(chargeLevel > maxCharge * 0.6){
-        //remove the old spot, fill with new rectangle
-        int widthOfCharge = 11*chargeLevel;
-        fill_rect(BATTERY_X + 3, BATTERY_Y + 3, widthOfCharge, 38, COLOR_GREEN);
-        fill_rect(BATTERY_X + widthOfCharge+3, BATTERY_Y + 3, 110-widthOfCharge, 38, COLOR_WHITE);
-    }else if(chargeLevel > maxCharge * 0.3){
-        //remove the old spot, fill with new rectangle
-        int widthOfCharge = 11*chargeLevel;
-        fill_rect(BATTERY_X + 3, BATTERY_Y + 3, widthOfCharge, 38, COLOR_ORANGE);
-        fill_rect(BATTERY_X + widthOfCharge+3, BATTERY_Y + 3, 110-widthOfCharge, 38, COLOR_WHITE);
-    }else{
-        //remove the old spot, fill with new rectangle
-        int widthOfCharge = 11*chargeLevel;
-        fill_rect(BATTERY_X + 3, BATTERY_Y + 3, widthOfCharge, 38, COLOR_RED);
-        fill_rect(BATTERY_X + widthOfCharge+3, BATTERY_Y + 3, 110-widthOfCharge, 38, COLOR_WHITE);
-    }
+    // round to the nearest pixel, but never show an empty battery while there's charge left
+    int width = (chargeLevel * BATTERY_FILL_W + maxCharge / 2) / maxCharge;
+    if (chargeLevel > 0 && width == 0) width = 1;
+
+    uint16_t color;
+    if (chargeLevel * 10 > maxCharge * 6)      color = COLOR_GREEN;
+    else if (chargeLevel * 10 > maxCharge * 3) color = COLOR_ORANGE;
+    else                                       color = COLOR_RED;
+
+    if (width > 0) fill_rect(BATTERY_X + 3, BATTERY_Y + 3, width, 38, color);
+    if (width < BATTERY_FILL_W) fill_rect(BATTERY_X + 3 + width, BATTERY_Y + 3, BATTERY_FILL_W - width, 38, COLOR_WHITE);
 }
 
 // Maps a hue (0-359 degrees) at full saturation/brightness to an RGB565 color
@@ -444,10 +441,11 @@ void draw_string_centered(uint8_t y, const char *str, uint8_t scale,
     draw_string(x, y, str, scale, fg, bg, smooth);
 }
 
-// Redraws the countdown number next to the "TIME:" label (label is drawn in init_lcd).
+// Draws the "TIME:" label and the countdown number (nothing is drawn there until a game starts).
 // Pads to 2 characters so a shorter number (e.g. 10 -> 9) overwrites the old digits.
 void update_timer_display(uint32_t seconds_remaining)
 {
+    draw_string(TIMER_LABEL_X, TIMER_LABEL_Y, "TIME:", 1, COLOR_BLACK, BACKGROUND_COLOR, 0);
     char time_str[12];
     snprintf(time_str, sizeof(time_str), "%2lu", (unsigned long)seconds_remaining);
     draw_string(TIMER_VALUE_X, TIMER_VALUE_Y, time_str, TIMER_VALUE_SCALE,

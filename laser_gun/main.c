@@ -53,9 +53,10 @@
 
 volatile uint32_t ms_ticks = 0;
 volatile uint32_t laser_pulse_start = 0;
-volatile uint32_t time_remaining = GAME_LENGTH_MS;
-volatile uint32_t seconds_remaining = GAME_LENGTH_MS / 1000; // snapshot taken in SysTick
-volatile bool timer_display_dirty = true;
+// no timer is shown until a game starts; its length comes from the station's start packet
+volatile uint32_t time_remaining = 0;
+volatile uint32_t seconds_remaining = 0; // snapshot taken in SysTick
+volatile bool timer_display_dirty = false;
 volatile bool game_started = false; // set when the start packet arrives over wireless UART
 volatile uint32_t score = 0;
 volatile bool score_display_dirty = true;
@@ -63,6 +64,10 @@ volatile uint32_t opponent_score = 0;    // hits the other gun got this game (fo
 volatile uint32_t shots_fired = 0;       // shots taken during this game (for accuracy)
 uint32_t last_game_start = 0;            // when the last start packet was acted on
 bool game_over_shown = false;            // results screen is up; the normal HUD isn't drawn
+bool results_done = false;               // this game's results were already handled (shown or dismissed)
+bool results_pending = false;            // time's up, waiting for the station's final scores
+uint32_t results_pending_since = 0;
+volatile bool dismiss_requested = false; // trigger pulled on the results screen
 volatile bool score_flashing = false;    // score is green right after it goes up
 volatile uint32_t score_flash_start = 0;
 
@@ -85,6 +90,7 @@ static void set_scores(uint32_t my_score, uint32_t opp_score)
 
 static void start_powerup(void);
 static void start_game(uint32_t length_ms);
+static void show_results(void);
 static bool infinite_ammo_active_recently(void);
 
 // Collects score packets byte by byte (format in wireless_uart.h).
@@ -140,10 +146,12 @@ static bool handle_packet_byte(uint8_t byte)
     } else if (type == PKT_SCORE && time_remaining > 0) {
         set_scores(mine, theirs);
     } else if (type == PKT_FINAL) {
-        // final word from the station: correct the results screen if it was already drawn
+        // the station sends these once the winner is shown on its LEDs:
+        // that's when the results screen comes up (later repeats just correct it)
         bool changed = mine != score || theirs != opponent_score;
         set_scores(mine, theirs);
-        if (changed && game_over_shown) draw_game_over(score, opponent_score, shots_fired);
+        if (results_pending) show_results();
+        else if (changed && game_over_shown) draw_game_over(score, opponent_score, shots_fired);
     }
     return true;
 }
@@ -204,6 +212,9 @@ static void start_game(uint32_t length_ms)
         game_over_shown = false;
         draw_hud();
     }
+    results_pending = false;
+    results_done = false;
+    dismiss_requested = false;
 
     opponent_score = 0;
     shots_fired = 0;
@@ -216,12 +227,30 @@ static void start_game(uint32_t length_ms)
     time_remaining = length_ms;
     timer_display_dirty = true;
 
+    // fully reloaded for every game
     infinite_ammo = false;
     sky_shot_count = 0;
     ammo_count = MAX_AMMO;
     update_charge_display = true;
 
     game_started = true; // set last so SysTick only counts down the fresh time
+}
+
+// Replaces the HUD with the results screen
+static void show_results(void)
+{
+    results_pending = false;
+    game_over_shown = true;
+    draw_game_over(score, opponent_score, shots_fired);
+}
+
+// Pulling the trigger on the results screen: back to the normal HUD (battery, score, timer)
+static void dismiss_results(void)
+{
+    game_over_shown = false;
+    draw_hud(); // no timer: it only comes back when the next game starts
+    score_display_dirty = true;
+    update_charge_display = true;
 }
 
 // Records a shot taken while pointing at the sky. If it's the 3rd one within
@@ -262,15 +291,24 @@ static void fire_shot(void)
     if(pointing_at_sky && !infinite_ammo) record_sky_shot();
 
     // update the ammo and queue a display update (no change while infinite ammo is on)
-    if(!infinite_ammo) {
+    if(!infinite_ammo && ammo_count > 0) {
         ammo_count--;
         update_charge_display = true;
+        // that was the last shot: strong double buzz instead of the normal kick
+        if(ammo_count == 0) motor_double_buzz(EMPTY_BUZZ_STRENGTH, EMPTY_BUZZ_MS, EMPTY_BUZZ_GAP_MS, ms_ticks);
     }
 }
 
 void IRQ3_Handler(void)
 {
     NVIC_DisableIRQ(IRQ3_IRQn);
+    if(game_over_shown) {
+        // on the results screen the trigger just closes it (no shot, no ammo used)
+        dismiss_requested = true;
+        laser_pulse_start = ms_ticks; // same cooldown as a shot before it can be pulled again
+        trigger_disabled = true;
+        return;
+    }
     fire_shot();
 }
 
@@ -311,9 +349,6 @@ int main(void)
 
     for (;;)
     {
-        // infinite_ammo = true;
-        // update_charge_display = true;
-
         if(timer_display_dirty && !game_over_shown) {
             timer_display_dirty = false;
             update_timer_display(seconds_remaining);
@@ -337,7 +372,7 @@ int main(void)
                                                 // been disabled(from reloading or firing) and we are not currently reloading
             ms_ticks - laser_pulse_start > LASER_TRIGGER_COOLDOWN && // and if its after the previous laser fire cooldown
             trigger_released && ms_ticks - trigger_released_start > TRIGGER_DEBOUNCE_MS && // and if its not a debounce fire
-            ammo_count > 0 // and if we have ammo
+            (ammo_count > 0 || game_over_shown) // and if we have ammo (or the trigger just closes the results screen)
         ) {
                 NVIC_ClearPendingIRQ(IRQ3_IRQn);
                 NVIC_EnableIRQ(IRQ3_IRQn);
@@ -355,17 +390,29 @@ int main(void)
         uint8_t rx_byte;
         while(wireless_uart_read(&rx_byte)) {
             // score packets from the station
-            if(handle_packet_byte(rx_byte)) continue;
-
-            // getting it again while active restarts the 10 s
-            if(rx_byte == POWERUP_UART_BYTE) start_powerup();
+            handle_packet_byte(rx_byte);
         }
 
-        // time ran out: show the results screen (once per game)
-        if(game_started && time_remaining == 0 && !game_over_shown) {
-            game_over_shown = true;
-            infinite_ammo = false; // end any power-up so the rainbow stops
-            draw_game_over(score, opponent_score, shots_fired);
+        // time ran out: end any power-up, then wait for the station to reveal the winner
+        // (its final scores bring up the results screen). Once per game.
+        if(game_started && time_remaining == 0 && !results_pending && !game_over_shown && !results_done) {
+            results_pending = true;
+            results_done = true;
+            results_pending_since = ms_ticks;
+            if(infinite_ammo) {
+                infinite_ammo = false; // stop the rainbow, back to a full normal battery
+                ammo_count = MAX_AMMO;
+                update_charge_display = true;
+            }
+        }
+        // the final scores never came: show the results anyway
+        if(results_pending && ms_ticks - results_pending_since >= RESULTS_FALLBACK_MS) {
+            show_results();
+        }
+
+        if(dismiss_requested) {
+            dismiss_requested = false;
+            if(game_over_shown) dismiss_results();
         }
 
         if(sky_powerup_requested) {
