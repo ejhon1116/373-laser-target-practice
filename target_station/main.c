@@ -47,8 +47,10 @@
 #include "wireless_uart.h"
 #include "audio.h"
 
-#define GAME_LENGTH_S       5u    // game length in seconds; sent to the guns with every start
+#define GAME_LENGTH_S       60u    // game length in seconds; sent to the guns with every start
 #define GAME_LENGTH_MS      (GAME_LENGTH_S * 1000u)
+#define CLOCK_TICKS         (GAME_LENGTH_S <= 10u ? GAME_LENGTH_S - 1u : 10u)  // clock ticks, once a second, in the last 10 s (none at 0 s, so "GO" isn't cut off)
+#define CLOCK_TICK_MS       1000u
 #define BTN_DEBOUNCE_MS     20u
 #define SCORE_RESEND_MS     250u   // re-send the scores this often during a game
 #define FINAL_RESEND_MS     200u   // spacing of the FINAL packets (sent once the winner is revealed, END_REVEAL_MS)
@@ -165,6 +167,7 @@ int main(void)
     uint8_t finals_left = 0;       // FINAL packets still to send after a game
     uint32_t last_final_send = 0;
     uint8_t rainbows_spawned = 0;  // rainbow targets put up so far this game
+    uint8_t clock_ticks = 0;       // clock ticks played so far this game
     uint8_t powerups_left[2] = {0, 0};      // power-up packets still to send, per player
     uint32_t last_powerup_send[2] = {0, 0};
 
@@ -211,7 +214,7 @@ int main(void)
             for (uint8_t p = 0; p < 2u; p++) {
                 uint8_t ring = p == 0u ? READY_P1_RING : READY_P2_RING;
                 gun_t gun = p == 0u ? GUN_1 : GUN_2;
-                if (!ready[p] && (hits[ring] == gun)) {   // TESTING: any gun readies either ring; undo: "hits[ring] == gun"
+                if (!ready[p] && (hits[ring] == gun)) {
                     ready[p] = true;
                     led_ready_set(p + 1u, now);
                     ready_announce[p] = true;
@@ -263,6 +266,7 @@ int main(void)
             scores[0] = scores[1] = 0;
             last_score_send = now;
             rainbows_spawned = 0;
+            clock_ticks = 0;
             // tell the guns the game started and how long it is (resets them and starts their
             // timers at the same length as ours); sent a few times in case one is lost, the
             // guns ignore repeats that arrive right after
@@ -274,6 +278,7 @@ int main(void)
         if (game_running) {
             if ((now - game_start) >= GAME_LENGTH_MS) {
                 game_running = false;
+                audio_play(SOUND_TIME);
                 // ink battle on the LEDs instead of going dark
                 showing_end = true;
                 end_start = now;
@@ -285,6 +290,14 @@ int main(void)
                 finals_left = FINAL_SEND_COUNT;
                 last_final_send = now - FINAL_RESEND_MS;
             } else {
+                // last seconds: one clock tick per second, each at a fixed time from game_start
+                // (tick N at GAME_LENGTH_MS - (CLOCK_TICKS - N) s), then "time" at 0
+                if (clock_ticks < CLOCK_TICKS &&
+                    (now - game_start) >= GAME_LENGTH_MS - (CLOCK_TICKS - clock_ticks) * CLOCK_TICK_MS) {
+                    audio_play(SOUND_CLOCK_TICK);
+                    clock_ticks++;
+                }
+
                 // time for the next rainbow target? (if no ring is free, try again next loop)
                 if (rainbows_spawned < RAINBOW_TARGETS_PER_GAME &&
                     (now - game_start) >= (GAME_LENGTH_MS / (RAINBOW_TARGETS_PER_GAME + 1u)) * (rainbows_spawned + 1u) &&
