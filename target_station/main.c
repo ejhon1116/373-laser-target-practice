@@ -44,9 +44,11 @@
 #include "led.h"
 #include "photots.h"
 #include "wireless_uart.h"
+#include "audio.h"
 
 #define GAME_LENGTH_S       15u    // game length in seconds; sent to the guns with every start
 #define GAME_LENGTH_MS      (GAME_LENGTH_S * 1000u)
+#define END_BELLS           3u      // bells rung at the end of the game
 #define BTN_DEBOUNCE_MS     20u
 #define SCORE_RESEND_MS     250u   // re-send the scores this often during a game
 #define FINAL_RESEND_MS     200u   // spacing of the FINAL packets (sent once the winner is revealed, END_REVEAL_MS)
@@ -57,7 +59,7 @@
 
 // rainbow targets: spread evenly through the game (with 2: at 1/3 and 2/3 of the way)
 // how long one stays up is RAINBOW_TARGET_LIFETIME_MS in led.h
-#define RAINBOW_TARGETS_PER_GAME 2u
+#define RAINBOW_TARGETS_PER_GAME 3u
 #define RAINBOW_TARGET_POINTS    1u     // points for hitting a rainbow target
 #define POWERUP_SEND_COUNT       3u     // the power-up packet is sent this many times...
 #define POWERUP_RESEND_MS        100u   // ...this far apart
@@ -137,6 +139,7 @@ int main(void)
         CY_ASSERT(0);
     }
 
+    audio_init();
     systick_init();
     led_init();
     photots_init();
@@ -146,8 +149,10 @@ int main(void)
     uint32_t game_start = 0;
     bool game_running = false;
     bool counting_down = false;
+    uint8_t countdown_sounds = 0;   // countdown number sounds played so far
     bool showing_end = false;       // end-of-game animation is on the LEDs
     uint32_t end_start = 0;
+    uint8_t end_bells = 0;          // bells rung at the end of the game
     uint32_t countdown_start = 0;   // (countdown timing and look: COUNTDOWN_* in led.h)
     bool readying = false;          // ready-up screen is up
     bool ready[2] = {false, false};
@@ -173,6 +178,7 @@ int main(void)
             readying = false;
             counting_down = true;
             countdown_start = now;
+            countdown_sounds = 0;
             finals_left = 0;
             powerups_left[0] = powerups_left[1] = 0;
             led_countdown_begin();
@@ -205,6 +211,7 @@ int main(void)
                 if (!ready[p] && hits[ring] == gun) {
                     ready[p] = true;
                     led_ready_set(p + 1u, now);
+                    audio_play(SOUND_READY);
                     if (ready[0] && ready[1]) both_ready_at = now;
                 }
             }
@@ -212,6 +219,7 @@ int main(void)
                 readying = false;
                 counting_down = true;
                 countdown_start = now;
+                countdown_sounds = 0;
                 led_countdown_begin();
             } else {
                 led_ready_update(now);
@@ -224,6 +232,11 @@ int main(void)
                 counting_down = false;
                 start_now = true;
             } else {
+                // "3", "2", "1": one sound at the start of each countdown step
+                if ((now - countdown_start) >= countdown_sounds * COUNTDOWN_STEP_MS) {
+                    audio_play(SOUND_COUNT_3 + countdown_sounds);
+                    countdown_sounds++;
+                }
                 led_countdown_update(now - countdown_start);
             }
         }
@@ -233,6 +246,7 @@ int main(void)
             game_start = now;
             game_running = true;
             led_start_game(game_start);
+            audio_play(SOUND_COUNT_GO);
             scores[0] = scores[1] = 0;
             last_score_send = now;
             rainbows_spawned = 0;
@@ -250,6 +264,7 @@ int main(void)
                 // ink battle on the LEDs instead of going dark
                 showing_end = true;
                 end_start = now;
+                end_bells = 0;
                 led_end_begin(scores[0], scores[1]);
                 // send the final scores once the winner is revealed on the LEDs
                 // (that brings up the results screen on the guns)
@@ -326,6 +341,11 @@ int main(void)
         }
         if (showing_end) {
             led_end_update(now - end_start);
+            // ring the bell 3 times back to back
+            if (end_bells < END_BELLS && !audio_is_playing()) {
+                audio_play(SOUND_BELL);
+                end_bells++;
+            }
         }
         led_update(now);
     }
